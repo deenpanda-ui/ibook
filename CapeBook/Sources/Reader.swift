@@ -141,6 +141,26 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     private weak var selectingTextView: UITextView?           // где сейчас выделен текст
 
     init(book: Book, content: BookContent) {
+        var book = book
+        // FB2 с огромными главами теперь делится на части — один раз переводим место чтения и закладки
+        if let fb = content as? Fb2Book, fb.splitMap.count != Set(fb.splitMap.map { $0.old }).count {
+            let key = "fb2split.v1." + book.id.uuidString
+            if !UserDefaults.standard.bool(forKey: key), var fresh = Store.shared.book(book.id) {
+                let pos = fb.convertOldPosition(chapter: fresh.chapter, offset: fresh.offset)
+                fresh.chapter = pos.chapter
+                fresh.offset = pos.offset
+                fresh.bookmarks = fresh.bookmarks?.map { bm in
+                    var bm = bm
+                    let p = fb.convertOldPosition(chapter: bm.chapter, offset: bm.offset)
+                    bm.chapter = p.chapter; bm.offset = p.offset
+                    return bm
+                }
+                Store.shared.update(fresh)
+                book = fresh
+                Diagnostics.log("книга разделена на части: \(fb.splitMap.count) глав, место чтения перенесено")
+            }
+            UserDefaults.standard.set(true, forKey: key)
+        }
         self.book = book
         self.content = content
         self.timer = ReadingTimer(bookID: book.id, startProgress: book.progress)
@@ -508,6 +528,8 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         if g is UIPanGestureRecognizer {
             // пока текст выделен или палец держали дольше 0,35 с (это выделение) — страницу не листать
             if hasSelection { return false }
+            // пока идёт перелистывание по тапу, свайп не начинать: одновременно они роняют приложение
+            if turning { return false }
             if Date().timeIntervalSince(panTouchStart) > 0.45 { return false }
         }
         return true

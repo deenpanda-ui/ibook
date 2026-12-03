@@ -354,9 +354,66 @@ final class Fb2Book: BookContent {
                 }
             }
         }
+        splitHugeChapters()
     }
 
     func blocks(chapter: Int) -> [Block] { chapter >= 0 && chapter < chapters.count ? chapters[chapter] : [] }
+
+    // MARK: огромные главы — делим на части
+    // В некоторых FB2 целый роман лежит в одной секции (сотни тысяч знаков). Вёрстка такой «главы»
+    // занимала минуту, приложение зависало и грело телефон. Делим по заголовкам, а если их нет — по абзацам.
+    /// для каждой новой главы: из какой исходной главы и с какого блока она начинается
+    private(set) var splitMap: [(old: Int, blockStart: Int)] = []
+    static let maxPartChars = 40_000
+
+    static func blockLength(_ b: Block) -> Int {
+        switch b.kind {
+        case .image, .empty: return 2
+        default: return max(1, (b.plainText as NSString).length) + 1
+        }
+    }
+
+    private func splitHugeChapters() {
+        var out: [[Block]] = []
+        var map: [(old: Int, blockStart: Int)] = []
+        for (ci, blocks) in chapters.enumerated() {
+            var start = 0, size = 0
+            for (bi, b) in blocks.enumerated() {
+                let len = Fb2Book.blockLength(b)
+                var isTitle = false
+                if case .title = b.kind { isTitle = true }
+                if bi > start && ((isTitle && size > 12_000) || size + len > Fb2Book.maxPartChars) {
+                    out.append(Array(blocks[start..<bi])); map.append((ci, start))
+                    start = bi; size = 0
+                }
+                size += len
+            }
+            out.append(Array(blocks[start..<blocks.count])); map.append((ci, start))
+        }
+        // оглавление — на новые номера глав
+        toc = toc.map { e in
+            var e = e
+            let b = e.block ?? 0
+            if let j = map.indices.last(where: { map[$0].old == e.chapter && map[$0].blockStart <= b }) {
+                e.chapter = j
+                e.block = b - map[j].blockStart
+            }
+            return e
+        }
+        chapters = out
+        splitMap = map
+    }
+
+    /// Перевести место в книге из старой нумерации глав (до деления) в новую
+    func convertOldPosition(chapter: Int, offset: Int) -> (chapter: Int, offset: Int) {
+        var start = 0
+        var best: (Int, Int)? = nil
+        for (j, m) in splitMap.enumerated() where m.old == chapter {
+            if best == nil || offset >= start { best = (j, max(0, offset - start)) }
+            start += chapters[j].reduce(0) { $0 + Fb2Book.blockLength($1) }
+        }
+        return best.map { (chapter: $0.0, offset: $0.1) } ?? (chapter, offset)
+    }
 
     private static func walk(_ n: XNode, _ b: inout BlockBuilder, level: Int, bold: Bool, italic: Bool) {
         for c in n.children { walkOne(c, &b, level: level, bold: bold, italic: italic) }
