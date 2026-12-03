@@ -5,7 +5,7 @@ import CoreText
 
 enum PaperTheme: Int, CaseIterable {
     // номера совпадают с прежними темами, чтобы сохранённый выбор не сбился
-    case light = 0, cream = 1, olive = 2, night = 3, parchment = 4
+    case light = 0, cream = 1, olive = 2, night = 3, parchment = 4, fantasy = 5
 
     var name: String {
         switch self {
@@ -14,6 +14,7 @@ enum PaperTheme: Int, CaseIterable {
         case .olive: return "Оливковая"
         case .night: return "Ночная"
         case .parchment: return "Пергамент"
+        case .fantasy: return "Фентези"
         }
     }
     var imageName: String {
@@ -23,6 +24,7 @@ enum PaperTheme: Int, CaseIterable {
         case .olive: return "paper_olive"
         case .night: return "paper_night"
         case .parchment: return "paper_parchment"
+        case .fantasy: return "paper_fantasy"
         }
     }
     /// фон-картинка (ваши обои) и средний цвет на случай, если картинки нет
@@ -34,6 +36,7 @@ enum PaperTheme: Int, CaseIterable {
         case .olive: return UIColor(red: 103/255, green: 106/255, blue: 81/255, alpha: 1)
         case .night: return UIColor(red: 36/255, green: 36/255, blue: 36/255, alpha: 1)
         case .parchment: return UIColor(red: 236/255, green: 192/255, blue: 128/255, alpha: 1)
+        case .fantasy: return UIColor(red: 196/255, green: 184/255, blue: 136/255, alpha: 1)
         }
     }
     var text: UIColor {
@@ -43,6 +46,7 @@ enum PaperTheme: Int, CaseIterable {
         case .olive: return UIColor(red: 0.05, green: 0.06, blue: 0.04, alpha: 1)
         case .night: return UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1)
         case .parchment: return UIColor(red: 0.22, green: 0.14, blue: 0.07, alpha: 1)   // тёмно-коричневые «чернила»
+        case .fantasy: return UIColor(red: 0x29/255, green: 0x27/255, blue: 0x1F/255, alpha: 1)   // #29271F
         }
     }
     var isDark: Bool { self == .night }
