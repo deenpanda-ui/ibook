@@ -62,7 +62,7 @@ struct TocView: View {
             return cal.startOfDay(for: now).addingTimeInterval(5 * 3600)
         }()
         let today = mine.filter { $0.start >= dayStart }.reduce(0) { $0 + $1.seconds } + liveSeconds
-        let days = Set(mine.map { cal.startOfDay(for: $0.start.addingTimeInterval(-5 * 3600)) }).count
+        let days = ReadingDays.count(store.sessions, book: bookID)   // только дни, когда прочитано ≥ 10 страниц
         let first = mine.map(\.start).min()
         let pagesRead = mine.reduce(0) { $0 + $1.pages }
         return List {
@@ -85,7 +85,7 @@ struct TocView: View {
             Section("Время чтения этой книги") {
                 LabeledContent("Всего", value: Self.duration(total))
                 LabeledContent("Сегодня", value: Self.duration(today))
-                if days > 0 { LabeledContent("Дней с книгой", value: "\(days)") }
+                LabeledContent("Дней с книгой", value: "\(days)")
                 if pagesRead > 0 { LabeledContent("Перевёрнуто страниц", value: "\(pagesRead)") }
                 if let first { LabeledContent("Начато", value: first.formatted(.dateTime.day().month().year())) }
             }
@@ -195,31 +195,8 @@ struct ReaderSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Шрифт") {
-                    Picker("Шрифт", selection: $settings.fontFamily) {
-                        ForEach(ReaderFonts.all.indices, id: \.self) { i in
-                            let f = ReaderFonts.all[i]
-                            Text(f.title).font(.custom(f.family == "Literata" ? "Literata-Regular" : f.family, size: 17)).tag(f.family)
-                        }
-                    }
-                    .pickerStyle(.navigationLink)
-                    Stepper("Размер: \(Int(settings.fontSize))", value: $settings.fontSize, in: 11...40, step: 1)
-                    Picker("Насыщенность", selection: $settings.fontWeight) {
-                        Text("Обычный").tag(0)
-                        Text("Плотнее").tag(1)
-                        Text("Полужирный").tag(2)
-                        Text("Жирный").tag(3)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle("Переносить слова", isOn: $settings.hyphenate)
-                        Text("Слово, которое не помещается в строку, делится по слогам и переносится через дефис — пробелы между словами становятся ровнее.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Stepper("Межстрочный интервал: \(Int(settings.lineSpacing))", value: $settings.lineSpacing, in: -6...16, step: 1)
-                }
-                Section("Страница") {
+                Section("Фон") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Фон")
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
                                 ForEach(PaperTheme.allCases, id: \.self) { t in
@@ -244,6 +221,24 @@ struct ReaderSettingsView: View {
                             .padding(.vertical, 4)
                         }
                     }
+                }
+                Section("Шрифт") {
+                    Picker("Шрифт", selection: $settings.fontFamily) {
+                        ForEach(ReaderFonts.all.indices, id: \.self) { i in
+                            let f = ReaderFonts.all[i]
+                            Text(f.title).font(.custom(f.family == "Literata" ? "Literata-Regular" : f.family, size: 17)).tag(f.family)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                    Stepper("Размер: \(Int(settings.fontSize))", value: $settings.fontSize, in: 11...40, step: 1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Переносить слова", isOn: $settings.hyphenate)
+                        Text("Слово, которое не помещается в строку, делится по слогам и переносится через дефис — пробелы между словами становятся ровнее.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Stepper("Межстрочный интервал: \(Int(settings.lineSpacing))", value: $settings.lineSpacing, in: -6...16, step: 1)
+                }
+                Section("Страница") {
                     VStack(alignment: .leading) {
                         Text("Отступ текста сверху: \(Int(settings.topInset))")
                         Slider(value: $settings.topInset, in: 0...80, step: 2)

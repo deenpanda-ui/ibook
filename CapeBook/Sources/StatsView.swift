@@ -120,7 +120,7 @@ struct StatsView: View {
     private func bookDetails(_ b: Book) -> some View {
         let mine = store.sessions.filter { $0.bookID == b.id }
         let total = mine.reduce(0) { $0 + $1.seconds }
-        let days = Set(mine.map { readingDay($0.start) }).count
+        let days = ReadingDays.count(store.sessions, book: b.id)
         let first = mine.map(\.start).min()
         let last = b.readAt ?? mine.map(\.start).max()
         let dateFmt = Date.FormatStyle.dateTime.day().month().year()
@@ -187,7 +187,7 @@ struct StatsView: View {
                                 // сразу видно: сколько времени и сколько дней читали
                                 let mine = store.sessions.filter { $0.bookID == b.id }
                                 if !mine.isEmpty {
-                                    let days = Set(mine.map { readingDay($0.start) }).count
+                                    let days = ReadingDays.count(store.sessions, book: b.id)
                                     Text("\(fmt(mine.reduce(0) { $0 + $1.seconds })) · \(days) \(dayWord(days)) чтения")
                                         .font(.caption).foregroundStyle(.green)
                                 }

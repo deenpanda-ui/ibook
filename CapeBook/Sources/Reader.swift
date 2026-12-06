@@ -122,7 +122,9 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     private var backButton = UIButton()
     private var tocButton = UIButton()
     private var settingsButton = UIButton()
-    private var chromeButtons: [UIButton] { [backButton, tocButton] }   // «Аа» — внутри меню оглавления
+    private var chromeButtons: [UIButton] { [backButton, tocButton] }
+    private let brightness = BrightnessSlider()
+    private var chromeViews: [UIView] { [backButton, tocButton, brightness] }   // «Аа» — внутри меню оглавления
     // общий счёт страниц по всей книге: число страниц в каждой главе (считается постепенно)
     private var pageCounts: [Int?] = []
     private var countingKey = ""
@@ -215,6 +217,15 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
             view.addSubview(b)
             return b
         }
+        // яркость экрана — вертикальный ползунок в правом поле, появляется вместе с кнопками
+        brightness.alpha = 0
+        brightness.isUserInteractionEnabled = false
+        brightness.addTarget(self, action: #selector(brightnessChanged), for: .valueChanged)
+        brightness.onDragging = { [weak self] dragging in
+            guard let self else { return }
+            if dragging { self.chromeHideWork?.cancel() } else { self.setChrome(hidden: false) }   // отпустили — ещё 2 с на экране
+        }
+        view.addSubview(brightness)
         backButton = make("chevron.backward", #selector(close))
         tocButton = make("list.bullet", #selector(showToc))
         progressLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
@@ -643,13 +654,17 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         setChrome(hidden: !chromeHidden)
     }
     private var chromeHideWork: DispatchWorkItem?
+    @objc private func brightnessChanged() {
+        (view.window?.windowScene?.screen ?? UIScreen.main).brightness = brightness.value
+    }
     /// Показать или спрятать кнопки; показанные — сами исчезают через 2 секунды
     private func setChrome(hidden: Bool) {
         chromeHideWork?.cancel()
         chromeHidden = hidden
-        for b in chromeButtons { b.isUserInteractionEnabled = !hidden }
+        if !hidden { brightness.value = (view.window?.windowScene?.screen ?? UIScreen.main).brightness }
+        for b in chromeViews { b.isUserInteractionEnabled = !hidden }
         UIView.animate(withDuration: hidden ? 0.35 : 0.25) {
-            for b in self.chromeButtons {
+            for b in self.chromeViews {
                 b.alpha = hidden ? 0 : 1
                 b.transform = hidden ? CGAffineTransform(scaleX: 0.85, y: 0.85) : .identity
             }
@@ -685,7 +700,13 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         // меню (оглавление, закладки, прогресс, «Аа») — внизу справа, зеркально «Назад»
         tocButton.frame = CGRect(x: right - 12 - size, y: bottomY, width: size, height: size)
         for (b, t) in zip(chromeButtons, saved) { b.transform = t }
-        for b in chromeButtons { view.bringSubviewToFront(b) }
+        // яркость: ровно посередине между краем текста и краем экрана, в правом верхнем поле
+        let bt = brightness.transform
+        brightness.transform = .identity
+        let ins = insets
+        brightness.frame = CGRect(x: view.bounds.width - ins.right / 2 - 13, y: ins.top + 20, width: 26, height: 270)
+        brightness.transform = bt
+        for b in chromeViews { view.bringSubviewToFront(b) }
     }
 
     // MARK: меню выделения — «В цитаты» и «Поделиться»
@@ -1094,5 +1115,67 @@ final class SelectionViewController: UIViewController, UITextViewDelegate {
             UIAction(title: "В цитаты", image: UIImage(systemName: "quote.opening")) { [weak self] _ in self?.saveQuote() },
             UIAction(title: "Поделиться", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.shareQuote() }
         ])
+    }
+}
+
+
+// MARK: - Ползунок яркости: тонкая вертикальная линия в правом поле страницы
+
+final class BrightnessSlider: UIControl {
+    private let track = UIView()
+    private let fill = UIView()
+    private let thumb = UIView()
+    private let sun = UIImageView(image: UIImage(systemName: "sun.max.fill"))
+    var onDragging: (Bool) -> Void = { _ in }
+
+    /// 0…1, верх — светлее
+    var value: CGFloat = 0.5 { didSet { setNeedsLayout() } }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        track.backgroundColor = UIColor.black.withAlphaComponent(0.18)
+        track.layer.cornerRadius = 1.5
+        fill.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        fill.layer.cornerRadius = 1.5
+        thumb.backgroundColor = UIColor.white.withAlphaComponent(0.95)
+        thumb.layer.cornerRadius = 8
+        thumb.layer.shadowColor = UIColor.black.cgColor
+        thumb.layer.shadowOpacity = 0.25
+        thumb.layer.shadowRadius = 2
+        thumb.layer.shadowOffset = CGSize(width: 0, height: 1)
+        sun.tintColor = UIColor.black.withAlphaComponent(0.45)
+        sun.contentMode = .scaleAspectFit
+        [track, fill, thumb, sun].forEach { $0.isUserInteractionEnabled = false; addSubview($0) }
+        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(_:))))
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var trackRect: CGRect {
+        CGRect(x: bounds.midX - 1.5, y: 24, width: 3, height: max(20, bounds.height - 32))
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let r = trackRect
+        sun.frame = CGRect(x: bounds.midX - 7, y: 2, width: 14, height: 14)
+        track.frame = r
+        let y = r.maxY - value * r.height
+        fill.frame = CGRect(x: r.minX, y: y, width: r.width, height: r.maxY - y)
+        thumb.frame = CGRect(x: bounds.midX - 8, y: y - 8, width: 16, height: 16)
+    }
+    private func set(from p: CGPoint) {
+        let r = trackRect
+        value = min(1, max(0, (r.maxY - p.y) / r.height))
+        sendActions(for: .valueChanged)
+    }
+    @objc private func pan(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began: onDragging(true); set(from: g.location(in: self))
+        case .changed: set(from: g.location(in: self))
+        default: onDragging(false)
+        }
+    }
+    @objc private func tap(_ g: UITapGestureRecognizer) {
+        onDragging(true); set(from: g.location(in: self)); onDragging(false)
     }
 }

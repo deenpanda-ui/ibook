@@ -268,3 +268,17 @@ enum ReadingSpeed {
         return (cpm, all.minutes)
     }
 }
+
+
+// MARK: - Дни чтения: день засчитывается, только если за него прочитано не меньше 10 страниц
+
+enum ReadingDays {
+    static let minPages = 10
+    /// День в статистике начинается в 5:00
+    static func day(_ d: Date) -> Date { Calendar.current.startOfDay(for: d.addingTimeInterval(-5 * 3600)) }
+    static func count(_ sessions: [ReadingSession], book: UUID) -> Int {
+        var pages: [Date: Int] = [:]
+        for s in sessions where s.bookID == book { pages[day(s.start), default: 0] += s.pages }
+        return pages.values.filter { $0 >= minPages }.count
+    }
+}
