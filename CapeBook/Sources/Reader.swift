@@ -897,7 +897,7 @@ final class ReadingTimer {
     init(bookID: UUID, startProgress: Double) { self.bookID = bookID; self.startProgress = startProgress }
 
     func start() {
-        sessionStart = Date(); lastActivity = Date(); lastTick = Date(); seconds = 0; pages = 0
+        sessionStart = Date(); lastActivity = Date(); lastTick = Date(); seconds = 0; pages = 0; pageShownAt = Date()
         if motion.isDeviceMotionAvailable {
             motion.deviceMotionUpdateInterval = 0.25
             motion.startDeviceMotionUpdates()
@@ -907,9 +907,17 @@ final class ReadingTimer {
     }
     func resume() { if tick == nil { start() } }
     var currentSeconds: Int { seconds }
+    /// Страница считается прочитанной, только если на ней провели хотя бы столько секунд.
+    /// Быстрое пролистывание — это не чтение: такие страницы в «дни с книгой» не идут.
+    static let minSecondsPerPage: TimeInterval = 6
+    private var pageShownAt = Date()
     func activity(pageTurn: Bool) {
-        lastActivity = Date()
-        if pageTurn { pages += 1 }
+        let now = Date()
+        lastActivity = now
+        if pageTurn {
+            if now.timeIntervalSince(pageShownAt) >= ReadingTimer.minSecondsPerPage { pages += 1 }
+            pageShownAt = now
+        }
     }
     private func beat() {
         let now = Date()
