@@ -5,7 +5,7 @@ import CoreText
 
 enum PaperTheme: Int, CaseIterable {
     // номера совпадают с прежними темами, чтобы сохранённый выбор не сбился
-    case light = 0, cream = 1, olive = 2, night = 3, parchment = 4, fantasy = 5, capetown = 6, bali = 7
+    case light = 0, cream = 1, olive = 2, night = 3, parchment = 4, fantasy = 5, capetown = 6, bali = 7, fantasyNight = 8, capetownNight = 9, baliNight = 10
 
     var name: String {
         switch self {
@@ -17,6 +17,9 @@ enum PaperTheme: Int, CaseIterable {
         case .fantasy: return "Фентези"
         case .capetown: return "Кейптаун"
         case .bali: return "Бали"
+        case .fantasyNight: return "Фентези ночь"
+        case .capetownNight: return "Кейптаун ночь"
+        case .baliNight: return "Бали ночь"
         }
     }
     var imageName: String {
@@ -29,6 +32,9 @@ enum PaperTheme: Int, CaseIterable {
         case .fantasy: return "paper_fantasy"
         case .capetown: return "paper_capetown"
         case .bali: return "paper_bali"
+        case .fantasyNight: return "paper_fantasy_night"
+        case .capetownNight: return "paper_capetown_night"
+        case .baliNight: return "paper_bali_night"
         }
     }
     /// фон-картинка (ваши обои) и средний цвет на случай, если картинки нет
@@ -43,6 +49,9 @@ enum PaperTheme: Int, CaseIterable {
         case .fantasy: return UIColor(red: 196/255, green: 184/255, blue: 136/255, alpha: 1)
         case .capetown: return UIColor(red: 215/255, green: 197/255, blue: 140/255, alpha: 1)
         case .bali: return UIColor(red: 210/255, green: 194/255, blue: 138/255, alpha: 1)
+        case .fantasyNight: return UIColor(red: 18/255, green: 18/255, blue: 19/255, alpha: 1)
+        case .capetownNight: return UIColor(red: 29/255, green: 26/255, blue: 22/255, alpha: 1)
+        case .baliNight: return UIColor(red: 24/255, green: 22/255, blue: 20/255, alpha: 1)
         }
     }
     var text: UIColor {
@@ -53,9 +62,11 @@ enum PaperTheme: Int, CaseIterable {
         case .night: return UIColor(red: 0.80, green: 0.78, blue: 0.74, alpha: 1)
         case .parchment: return UIColor(red: 0.22, green: 0.14, blue: 0.07, alpha: 1)   // тёмно-коричневые «чернила»
         case .fantasy, .capetown, .bali: return UIColor(red: 0x29/255, green: 0x27/255, blue: 0x1F/255, alpha: 1)   // #29271F
+        case .fantasyNight, .capetownNight, .baliNight:
+            return UIColor(red: 0.80, green: 0.76, blue: 0.68, alpha: 1)   // тёплый светлый текст, не режет глаза ночью
         }
     }
-    var isDark: Bool { self == .night }
+    var isDark: Bool { [.night, .fantasyNight, .capetownNight, .baliNight].contains(self) }
 }
 
 /// Шрифты для чтения (как в прежнем приложении + Literata)

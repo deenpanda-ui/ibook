@@ -204,7 +204,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         applyTapZones()
 
         // кнопки — по бокам от Dynamic Island, вместо часов, батареи и сети
-        let tint = UIColor.black                            // чёрные значки
+        let tint = settings.theme.isDark ? UIColor(white: 0.85, alpha: 1) : UIColor.black   // на тёмных фонах — светлые значки
         func make(_ symbol: String, _ action: Selector) -> UIButton {
             var cfg = UIButton.Configuration.clearGlass()      // прозрачное стекло — страница видна сквозь кнопку
             cfg.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
@@ -397,6 +397,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         chapters = [:]
         pageCache = [:]
         view.backgroundColor = settings.theme.background
+        applyChromeColors()
         guard content.chapterCount > 0 else { return }
         let c = min(max(0, chapter), content.chapterCount - 1)
         let p = pages(c).page(containing: offset)
@@ -654,6 +655,13 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         setChrome(hidden: !chromeHidden)
     }
     private var chromeHideWork: DispatchWorkItem?
+    /// Цвет кнопок и ползунка яркости под фон: на тёмных — светлые, на светлых — чёрные
+    private func applyChromeColors() {
+        let dark = settings.theme.isDark
+        let c = dark ? UIColor(white: 0.85, alpha: 1) : UIColor.black
+        for b in chromeButtons { b.configuration?.baseForegroundColor = c }
+        brightness.dark = dark
+    }
     @objc private func brightnessChanged() {
         (view.window?.windowScene?.screen ?? UIScreen.main).brightness = brightness.value
     }
@@ -1136,6 +1144,14 @@ final class BrightnessSlider: UIControl {
     private let sun = UIImageView(image: UIImage(systemName: "sun.max.fill"))
     var onDragging: (Bool) -> Void = { _ in }
 
+    var dark = false {
+        didSet {
+            let c: UIColor = dark ? .white : .black
+            track.backgroundColor = c.withAlphaComponent(dark ? 0.22 : 0.18)
+            fill.backgroundColor = c.withAlphaComponent(dark ? 0.55 : 0.45)
+            sun.tintColor = c.withAlphaComponent(dark ? 0.55 : 0.45)
+        }
+    }
     /// 0…1, верх — светлее
     var value: CGFloat = 0.5 { didSet { setNeedsLayout() } }
 
