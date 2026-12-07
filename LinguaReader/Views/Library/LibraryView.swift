@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// Библиотека: продолжить чтение, статистика, сетка книг, импорт FB2/EPUB.
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(AppRouter.self) private var router
     @Query(sort: \Book.addedAt, order: .reverse) private var books: [Book]
     @Query private var words: [VocabWord]
     @Query private var favorites: [FavoriteItem]
@@ -78,6 +79,8 @@ struct LibraryView: View {
             .navigationDestination(for: Book.self) { book in
                 ReaderView(book: book)
             }
+            .onChange(of: router.bookToOpen) { _, book in openRequestedBook(book) }
+            .onAppear { openRequestedBook(router.bookToOpen) }
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: BookParser.supportedTypes,
                           allowsMultipleSelection: true) { result in
@@ -169,6 +172,13 @@ struct LibraryView: View {
     }
 
     // MARK: Import
+
+    /// Книга, пришедшая через «Открыть в Montara», открывается сразу в режиме чтения.
+    private func openRequestedBook(_ book: Book?) {
+        guard let book else { return }
+        router.bookToOpen = nil
+        path = [book]
+    }
 
     private func importFiles(_ urls: [URL]) async {
         isImporting = true

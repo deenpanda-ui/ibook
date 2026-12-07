@@ -6,7 +6,7 @@ enum BookParser {
 
     static var supportedTypes: [UTType] {
         var types: [UTType] = [.epub]
-        if let fb2 = UTType(filenameExtension: "fb2") { types.append(fb2) }
+        if let fb2 = UTType("com.montara.fb2") ?? UTType(filenameExtension: "fb2") { types.append(fb2) }
         types.append(contentsOf: [.xml, .zip, .data])
         return types
     }
