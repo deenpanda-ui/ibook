@@ -49,16 +49,15 @@ jobs:
           cp -R build/Release-iphoneos/LinguaReader.app Payload/
           zip -qry Montara.ipa Payload
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Payload/LinguaReader.app/Info.plist)
-          BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" Payload/LinguaReader.app/Info.plist)
-          echo "$VERSION ($BUILD)" > version.txt
-          cp Montara.ipa "Montara-$VERSION-b$BUILD.ipa"
+          echo "Montara $VERSION" > version.txt
+          cp Montara.ipa "Montara $VERSION.ipa"
 
       - name: Upload artifact
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: Montara-ipa-${{ matrix.runner }}
-          path: Montara-*.ipa
+          path: Montara *.ipa
 
       - name: Publish to montara-builds branch
         if: always()
