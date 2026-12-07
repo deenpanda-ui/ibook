@@ -105,6 +105,10 @@ final class Store: ObservableObject {
         books = Self.load(booksURL) ?? []
         quotes = Self.load(quotesURL) ?? []
         sessions = Self.load(sessionsURL) ?? []
+        // убрать старые записи, где книгу только открывали, но не перелистнули ни страницы
+        let before = sessions.count
+        sessions.removeAll { $0.pages == 0 }
+        if sessions.count != before { saveSessions() }
     }
 
     private static func load<T: Decodable>(_ url: URL) -> T? {
@@ -223,7 +227,8 @@ final class Store: ObservableObject {
 
     // статистика
     func addSession(_ s: ReadingSession) {
-        guard s.seconds >= 5 else { return }
+        // книгу открыли, но не листали и не читали — такой отрезок не учитывается вовсе
+        guard s.seconds >= 5, s.pages > 0 else { return }
         sessions.append(s); saveSessions()
     }
     func resetStats() { sessions = []; saveSessions() }

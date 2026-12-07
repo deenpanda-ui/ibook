@@ -1140,8 +1140,7 @@ final class SelectionViewController: UIViewController, UITextViewDelegate {
 final class BrightnessSlider: UIControl {
     private let track = UIView()
     private let fill = UIView()
-    private let thumb = UIView()
-    private let sun = UIImageView(image: UIImage(systemName: "sun.max.fill"))
+    private let thumb = UIVisualEffectView(effect: UIGlassEffect(style: .clear))   // прозрачное стекло
     var onDragging: (Bool) -> Void = { _ in }
 
     var dark = false {
@@ -1149,7 +1148,7 @@ final class BrightnessSlider: UIControl {
             let c: UIColor = dark ? .white : .black
             track.backgroundColor = c.withAlphaComponent(dark ? 0.22 : 0.18)
             fill.backgroundColor = c.withAlphaComponent(dark ? 0.55 : 0.45)
-            sun.tintColor = c.withAlphaComponent(dark ? 0.55 : 0.45)
+            thumb.layer.borderColor = c.withAlphaComponent(dark ? 0.3 : 0.15).cgColor
         }
     }
     /// 0…1, верх — светлее
@@ -1161,31 +1160,26 @@ final class BrightnessSlider: UIControl {
         track.layer.cornerRadius = 1.5
         fill.backgroundColor = UIColor.black.withAlphaComponent(0.45)
         fill.layer.cornerRadius = 1.5
-        thumb.backgroundColor = UIColor.white.withAlphaComponent(0.95)
-        thumb.layer.cornerRadius = 8
-        thumb.layer.shadowColor = UIColor.black.cgColor
-        thumb.layer.shadowOpacity = 0.25
-        thumb.layer.shadowRadius = 2
-        thumb.layer.shadowOffset = CGSize(width: 0, height: 1)
-        sun.tintColor = UIColor.black.withAlphaComponent(0.45)
-        sun.contentMode = .scaleAspectFit
-        [track, fill, thumb, sun].forEach { $0.isUserInteractionEnabled = false; addSubview($0) }
+        thumb.layer.cornerRadius = 11
+        thumb.clipsToBounds = true
+        thumb.layer.borderWidth = 0.5
+        thumb.layer.borderColor = UIColor.black.withAlphaComponent(0.15).cgColor
+        [track, fill, thumb].forEach { $0.isUserInteractionEnabled = false; addSubview($0) }
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(_:))))
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
     }
     required init?(coder: NSCoder) { fatalError() }
 
     private var trackRect: CGRect {
-        CGRect(x: bounds.midX - 1.5, y: 24, width: 3, height: max(20, bounds.height - 32))
+        CGRect(x: bounds.midX - 1.5, y: 12, width: 3, height: max(20, bounds.height - 24))
     }
     override func layoutSubviews() {
         super.layoutSubviews()
         let r = trackRect
-        sun.frame = CGRect(x: bounds.midX - 7, y: 2, width: 14, height: 14)
         track.frame = r
         let y = r.maxY - value * r.height
         fill.frame = CGRect(x: r.minX, y: y, width: r.width, height: r.maxY - y)
-        thumb.frame = CGRect(x: bounds.midX - 8, y: y - 8, width: 16, height: 16)
+        thumb.frame = CGRect(x: bounds.midX - 11, y: y - 11, width: 22, height: 22)
     }
     private func set(from p: CGPoint) {
         let r = trackRect
