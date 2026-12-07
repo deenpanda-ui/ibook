@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var isImporting = false
     @State private var importError: String?
     @State private var bookToDelete: Book?
+    @State private var bugReport: BugReportRequest?
 
     private var continueBook: Book? {
         books.filter { $0.lastOpenedAt != nil }
@@ -64,6 +65,10 @@ struct LibraryView: View {
                         Button { Task { await importSample() } } label: {
                             Label("Добавить пример книги", systemImage: "sparkles")
                         }
+                        Divider()
+                        Button { bugReport = BugReportRequest() } label: {
+                            Label("Сообщить об ошибке", systemImage: "ladybug")
+                        }
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -81,13 +86,20 @@ struct LibraryView: View {
                     Task { await importFiles(urls) }
                 case .failure(let error):
                     importError = error.localizedDescription
+                    ErrorLog.record(error.localizedDescription, context: "Выбор файла")
                 }
             }
             .alert("Не удалось добавить книгу",
                    isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+                Button("Сообщить разработчику") {
+                    bugReport = BugReportRequest(prefilled: "Не открывается книга.\n\(importError ?? "")")
+                }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(importError ?? "")
+            }
+            .sheet(item: $bugReport) { request in
+                BugReportView(prefilled: request.prefilled)
             }
             .confirmationDialog("Удалить книгу?",
                                 isPresented: Binding(get: { bookToDelete != nil }, set: { if !$0 { bookToDelete = nil } }),
@@ -169,6 +181,7 @@ struct LibraryView: View {
                 try await addBook(data: data, fileName: url.lastPathComponent)
             } catch {
                 importError = "«\(url.lastPathComponent)»: \(error.localizedDescription)"
+                ErrorLog.record(error.localizedDescription, context: "Импорт \(url.lastPathComponent)")
             }
         }
     }

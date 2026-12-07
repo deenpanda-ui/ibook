@@ -171,7 +171,12 @@ struct ReaderView: View {
         let decoded = await Task.detached(priority: .userInitiated) {
             try? JSONDecoder().decode(BookContent.self, from: data)
         }.value
-        if let decoded { content = decoded } else { loadFailed = true }
+        if let decoded {
+            content = decoded
+        } else {
+            loadFailed = true
+            ErrorLog.record("Не удалось прочитать содержимое книги «\(book.title)»", context: "Чтение")
+        }
     }
 
     private func goToChapter(_ index: Int) {

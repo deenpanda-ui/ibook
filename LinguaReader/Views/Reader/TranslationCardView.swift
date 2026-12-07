@@ -233,6 +233,7 @@ struct TranslationCardView: View {
             }
         } catch {
             guard !Task.isCancelled else { return }
+            ErrorLog.record(String(describing: error), context: "Перевод")
             errorText = "Перевод недоступен. Разрешите загрузку английского и русского языков для перевода на устройстве."
         }
     }
