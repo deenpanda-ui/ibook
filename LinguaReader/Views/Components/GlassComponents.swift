@@ -101,15 +101,20 @@ struct ContextText: View {
     let context: String
     let highlight: NSRange?
     var font: Font = .system(.callout, design: .serif)
+    var highlightColor: Color = .accentColor
 
-    init(context: String, highlight: NSRange?, font: Font = .system(.callout, design: .serif)) {
+    init(context: String, highlight: NSRange?, font: Font = .system(.callout, design: .serif),
+         highlightColor: Color = .accentColor) {
         self.context = context
         self.highlight = highlight
         self.font = font
+        self.highlightColor = highlightColor
     }
 
-    init(context: String, word: String, font: Font = .system(.callout, design: .serif)) {
-        self.init(context: context, highlight: TextTools.range(of: word, in: context), font: font)
+    init(context: String, word: String, font: Font = .system(.callout, design: .serif),
+         highlightColor: Color = .accentColor) {
+        self.init(context: context, highlight: TextTools.range(of: word, in: context),
+                  font: font, highlightColor: highlightColor)
     }
 
     var body: some View {
@@ -122,7 +127,7 @@ struct ContextText: View {
         var result = AttributedString(String(context[..<range.lowerBound]))
         var word = AttributedString(String(context[range]))
         word.inlinePresentationIntent = .stronglyEmphasized
-        word.foregroundColor = .accentColor
+        word.foregroundColor = highlightColor
         result.append(word)
         result.append(AttributedString(String(context[range.upperBound...])))
         return result

@@ -13,14 +13,18 @@ struct ReaderView: View {
     @AppStorage(ReaderPrefs.font) private var fontRaw: String = ReaderFont.newYork.rawValue
     @AppStorage(ReaderPrefs.lineSpacing) private var lineSpacing: Double = 1.45
     @AppStorage(ReaderPrefs.theme) private var themeRaw: String = ReaderTheme.paper.rawValue
+    @AppStorage("reader.gestureHintSeen") private var gestureHintSeen = false
 
     @State private var content: BookContent?
     @State private var loadFailed = false
     @State private var card: LookupCard?
+    @State private var chromeVisible = true
+    @State private var showGestureHint = false
     @State private var showSettings = false
     @State private var showChapters = false
     @State private var toast: Toast?
     @State private var dictionaryTerm: DictionaryTerm?
+    @State private var breakdown: BreakdownRequest?
 
     private var theme: ReaderTheme { ReaderTheme(rawValue: themeRaw) ?? .paper }
 
@@ -31,7 +35,9 @@ struct ReaderView: View {
                     theme: theme)
     }
 
-    private var vocabularySet: Set<String> { Set(vocabulary.map(\.word)) }
+    private var vocabularySet: Set<String> {
+        Set(vocabulary.filter { !$0.isPhrase }.map(\.word))
+    }
 
     private var chapterIndex: Int {
         guard let content, !content.chapters.isEmpty else { return 0 }
@@ -49,12 +55,14 @@ struct ReaderView: View {
                     vocabulary: vocabularySet,
                     initialProgress: book.chapterProgress,
                     isCardVisible: card != nil,
-                    onWordTap: showWord,
-                    onSelection: showSelection,
-                    onTapEmpty: { withAnimation(.spring(duration: 0.35)) { card = nil } },
-                    onProgress: { book.chapterProgress = $0 }
+                    chromeVisible: chromeVisible,
+                    onWord: showWord,
+                    onSentence: showSentence,
+                    onDismiss: { withAnimation(.snappy(duration: 0.2)) { card = nil } },
+                    onProgress: { book.chapterProgress = $0 },
+                    onChrome: { visible in withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = visible } }
                 )
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea()
             } else if loadFailed {
                 ContentUnavailableView("Не удалось открыть книгу", systemImage: "book.closed",
                                        description: Text("Попробуйте импортировать файл заново."))
@@ -62,24 +70,52 @@ struct ReaderView: View {
                 ProgressView()
             }
 
-            bottomOverlay
+            popoverLayer
+
+            if card == nil, let content {
+                Group {
+                    if chromeVisible {
+                        bottomBar(content: content)
+                    } else {
+                        menuButton
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            if showGestureHint {
+                Color.black.opacity(0.35)
+                    .ignoresSafeArea()
+                    .onTapGesture { showGestureHint = false }
+                GestureHintView { dontShowAgain in
+                    if dontShowAgain { gestureHintSeen = true }
+                    withAnimation { showGestureHint = false }
+                }
+                .frame(maxHeight: .infinity)
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
+            }
         }
         .overlay(alignment: .top) {
             if let toast {
                 ToastView(toast: toast).padding(.top, 8)
             }
         }
-        .navigationTitle(book.title)
+        .navigationTitle(content.map { $0.chapters[chapterIndex].title } ?? book.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(chromeVisible ? .visible : .hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
+        .statusBarHidden(!chromeVisible)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { showChapters = true } label: { Image(systemName: "list.bullet") }
                     .accessibilityLabel("Оглавление")
                 Button { showSettings = true } label: { Image(systemName: "textformat.size") }
                     .accessibilityLabel("Настройки текста")
+                Button { withAnimation { showGestureHint = true } } label: { Image(systemName: "hand.tap") }
+                    .accessibilityLabel("Жесты")
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: chromeVisible)
         .preferredColorScheme(theme.colorScheme)
         .sheet(isPresented: $showSettings) {
             ReaderSettingsView()
@@ -92,35 +128,75 @@ struct ReaderView: View {
         .sheet(item: $dictionaryTerm) { term in
             DictionaryView(term: term.term).ignoresSafeArea()
         }
+        .sheet(item: $breakdown) { request in
+            SentenceBreakdownView(request: request)
+        }
         .sensoryFeedback(.success, trigger: toast?.id)
         .task { await load() }
     }
 
-    // MARK: Bottom overlay
+    // MARK: Popover
 
-    @ViewBuilder
-    private var bottomOverlay: some View {
-        Group {
+    private var popoverLayer: some View {
+        GeometryReader { geo in
             if let card {
-                TranslationCardView(
+                let frame = geo.frame(in: .global)
+                let anchor = card.anchor.offsetBy(dx: -frame.minX, dy: -frame.minY)
+                let width = min(geo.size.width - 24, 520)
+                let x = min(max(anchor.midX - width / 2, 12), geo.size.width - width - 12)
+                let below = anchor.maxY < geo.size.height * 0.55
+                let popover = TranslationPopover(
                     card: card,
-                    tint: Color(uiColor: theme.background),
-                    isInVocabulary: vocabularySet.contains(card.text.lowercased()),
+                    tint: Color(uiColor: theme.popover),
+                    arrowOnTop: below,
+                    arrowX: anchor.midX - x,
+                    isInLearning: isInLearning(card),
                     isFavorite: isFavorite(card),
-                    onClose: { withAnimation(.spring(duration: 0.35)) { self.card = nil } },
-                    onAddToVocabulary: { addToVocabulary(card, translation: $0, contextTranslation: $1) },
+                    examples: { word in
+                        guard let content else { return [] }
+                        return TextTools.examples(of: word, in: content, excluding: card.context)
+                    },
+                    onAddToLearning: { addToLearning(card, translation: $0, contextTranslation: $1) },
                     onToggleFavorite: { toggleFavorite(card, translation: $0) },
-                    onOpenDictionary: { dictionaryTerm = DictionaryTerm(term: card.lemma ?? card.text) }
+                    onExplain: { dictionaryTerm = DictionaryTerm(term: card.lemma ?? card.text) },
+                    onBreakdown: { translation in
+                        breakdown = BreakdownRequest(sentence: card.text, translation: translation, bookTitle: book.title)
+                    }
                 )
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let content {
-                bottomBar(content: content)
-                    .transition(.opacity)
+                .frame(width: width)
+                .id(card.id)
+
+                if below {
+                    popover
+                        .offset(x: x, y: anchor.maxY + 2)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                } else {
+                    popover
+                        .frame(height: max(anchor.minY - 2, 140), alignment: .bottom)
+                        .offset(x: x)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                }
             }
         }
-        .animation(.spring(duration: 0.35), value: card?.id)
+        .ignoresSafeArea()
+        .animation(.snappy(duration: 0.22), value: card?.id)
+    }
+
+    // MARK: Bottom
+
+    private var menuButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = true }
+        } label: {
+            Image(systemName: "book.pages")
+                .font(.body.weight(.medium))
+                .frame(width: 26, height: 26)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .opacity(0.75)
+        .padding(.bottom, 4)
+        .accessibilityLabel("Меню чтения")
     }
 
     private func bottomBar(content: BookContent) -> some View {
@@ -173,6 +249,10 @@ struct ReaderView: View {
         }.value
         if let decoded {
             content = decoded
+            if !gestureHintSeen {
+                try? await Task.sleep(for: .milliseconds(400))
+                withAnimation(.spring) { showGestureHint = true }
+            }
         } else {
             loadFailed = true
             ErrorLog.record("Не удалось прочитать содержимое книги «\(book.title)»", context: "Чтение")
@@ -190,29 +270,37 @@ struct ReaderView: View {
         let cleaned = TextTools.cleanWord(info.word)
         guard !cleaned.isEmpty else { return }
         let sentence = TextTools.sentence(around: info.range, in: info.paragraph)
-        let lexical = sentence.wordRange.location == NSNotFound
-            ? TextTools.LexicalInfo()
-            : TextTools.lexicalInfo(for: sentence.wordRange, in: sentence.text)
-        withAnimation(.spring(duration: 0.35)) {
-            card = LookupCard(kind: .word, text: cleaned, context: sentence.text,
-                              wordRangeInContext: sentence.wordRange.location == NSNotFound ? nil : sentence.wordRange,
-                              lemma: lexical.lemma, partOfSpeech: lexical.partOfSpeech)
-        }
+        let hasRange = sentence.wordRange.location != NSNotFound
+        let lexical = hasRange ? TextTools.lexicalInfo(for: sentence.wordRange, in: sentence.text) : TextTools.LexicalInfo()
+        card = LookupCard(kind: .word, text: cleaned, context: sentence.text,
+                          wordRangeInContext: hasRange ? sentence.wordRange : nil,
+                          lemma: lexical.lemma, partOfSpeech: lexical.partOfSpeech,
+                          anchor: info.anchor)
     }
 
-    private func showSelection(_ info: SelectionInfo) {
-        withAnimation(.spring(duration: 0.35)) {
-            card = LookupCard(kind: .sentence, text: info.text, context: info.text, wordRangeInContext: nil)
-        }
+    private func showSentence(_ info: SentenceTapInfo) {
+        card = LookupCard(kind: .sentence, text: info.text, context: info.paragraph,
+                          wordRangeInContext: nil, anchor: info.anchor)
     }
 
-    private func addToVocabulary(_ card: LookupCard, translation: String, contextTranslation: String?) {
-        let key = card.text.lowercased()
-        guard !vocabulary.contains(where: { $0.word == key }) else { return }
-        modelContext.insert(VocabWord(word: key, translation: translation, lemma: card.lemma,
-                                      partOfSpeech: card.partOfSpeech, context: card.context,
-                                      contextTranslation: contextTranslation, bookTitle: book.title))
-        showToast("Добавлено в «Учить слова»", systemImage: "graduationcap.fill")
+    private func isInLearning(_ card: LookupCard) -> Bool {
+        if card.kind == .word { return vocabularySet.contains(card.text.lowercased()) }
+        return vocabulary.contains { $0.isPhrase && $0.word == card.text }
+    }
+
+    private func addToLearning(_ card: LookupCard, translation: String, contextTranslation: String?) {
+        guard !isInLearning(card) else { return }
+        if card.kind == .word {
+            modelContext.insert(VocabWord(word: card.text.lowercased(), translation: translation, lemma: card.lemma,
+                                          partOfSpeech: card.partOfSpeech, context: card.context,
+                                          contextTranslation: contextTranslation, bookTitle: book.title))
+            showToast("Слово добавлено в «Учить»", systemImage: "graduationcap.fill")
+        } else {
+            modelContext.insert(VocabWord(word: card.text, translation: translation, lemma: nil, partOfSpeech: nil,
+                                          context: card.context, contextTranslation: nil, bookTitle: book.title,
+                                          isPhrase: true))
+            showToast("Фраза добавлена в «Учить»", systemImage: "graduationcap.fill")
+        }
     }
 
     private func favoriteKind(_ card: LookupCard) -> FavoriteKind {

@@ -18,9 +18,14 @@ final class VocabWord {
     var nextReview: Date = Date.now
     var reviewCount: Int = 0
     var correctCount: Int = 0
+    /// "word" — слово, "phrase" — предложение/фраза.
+    var kindRaw: String = "word"
+    /// Когда пользователь нажал «Начать учить». nil — ещё не начато.
+    var startedAt: Date?
 
     init(word: String, translation: String, lemma: String?, partOfSpeech: String?,
-         context: String, contextTranslation: String?, bookTitle: String) {
+         context: String, contextTranslation: String?, bookTitle: String, isPhrase: Bool = false) {
+        self.kindRaw = isPhrase ? "phrase" : "word"
         self.word = word
         self.translation = translation
         self.lemma = lemma
@@ -55,12 +60,22 @@ enum LearningStatus: String, CaseIterable, Identifiable {
 extension VocabWord {
     static let maxBox = 5
 
+    var isPhrase: Bool { kindRaw == "phrase" }
+
     var status: LearningStatus {
-        if box == 0 { return .new }
-        return box >= Self.maxBox ? .learned : .learning
+        if box >= Self.maxBox { return .learned }
+        if startedAt == nil && box == 0 { return .new }
+        return .learning
     }
 
-    var isDue: Bool { nextReview <= .now }
+    /// Пора повторить (только для начатых слов).
+    var isDue: Bool { startedAt != nil && nextReview <= .now }
+
+    func startLearning() {
+        startedAt = .now
+        box = 0
+        nextReview = .now
+    }
 
     /// Интервал до следующего повторения для коробки (дни: 0, 1, 3, 7, 14, 30).
     static func interval(for box: Int) -> TimeInterval {
@@ -69,6 +84,7 @@ extension VocabWord {
     }
 
     func registerAnswer(correct: Bool) {
+        if startedAt == nil { startedAt = .now }
         reviewCount += 1
         if correct {
             correctCount += 1
@@ -80,11 +96,13 @@ extension VocabWord {
     }
 
     func markLearned() {
+        if startedAt == nil { startedAt = .now }
         box = Self.maxBox
         nextReview = Date.now.addingTimeInterval(Self.interval(for: box))
     }
 
     func resetProgress() {
+        startedAt = nil
         box = 0
         reviewCount = 0
         correctCount = 0

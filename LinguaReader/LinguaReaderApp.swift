@@ -18,7 +18,7 @@ struct LinguaReaderApp: App {
 }
 
 enum AppTab: Hashable {
-    case library, vocabulary, favorites
+    case library, learn, dictionary, favorites, profile
 }
 
 /// Общее состояние навигации: какую книгу открыть после «Открыть в Montara».
@@ -40,8 +40,7 @@ struct RootView: View {
     @State private var tab: AppTab = .library
 
     private var dueCount: Int {
-        let now = Date.now
-        return vocabulary.filter { $0.nextReview <= now }.count
+        vocabulary.filter(\.isDue).count
     }
 
     var body: some View {
@@ -49,12 +48,18 @@ struct RootView: View {
             Tab("Библиотека", systemImage: "books.vertical.fill", value: AppTab.library) {
                 LibraryView()
             }
-            Tab("Учить слова", systemImage: "graduationcap.fill", value: AppTab.vocabulary) {
-                VocabularyView()
+            Tab("Учить", systemImage: "graduationcap.fill", value: AppTab.learn) {
+                LearnView()
             }
             .badge(dueCount)
+            Tab("Словарь", systemImage: "character.book.closed.fill", value: AppTab.dictionary) {
+                VocabularyView()
+            }
             Tab("Избранное", systemImage: "star.fill", value: AppTab.favorites) {
                 FavoritesView()
+            }
+            Tab("Профиль", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
+                ProfileView()
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)

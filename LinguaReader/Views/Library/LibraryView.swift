@@ -146,7 +146,7 @@ struct LibraryView: View {
                 .glassEffect(.regular, in: .circle)
             Text("Читайте на английском")
                 .font(.title2.weight(.bold))
-            Text("Добавьте книгу в формате FB2 или EPUB. Нажмите на любое слово — и увидите перевод. Выделите предложение — оно сразу переведётся на русский.")
+            Text("Добавьте книгу в формате FB2 или EPUB. Коснитесь предложения — увидите перевод, дважды коснитесь слова — словарную статью. Сохраняйте слова и фразы и учите их с интервальным повторением.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             GlassEffectContainer(spacing: 12) {

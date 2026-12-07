@@ -2,12 +2,13 @@ import SwiftUI
 import SwiftData
 
 enum VocabFilter: String, CaseIterable, Identifiable {
-    case all, due, new, learning, learned
+    case all, words, phrases, new, learning, learned
     var id: String { rawValue }
     var title: String {
         switch self {
         case .all: "Все"
-        case .due: "Повторить"
+        case .words: "Слова"
+        case .phrases: "Фразы"
         case .new: "Новые"
         case .learning: "Изучаю"
         case .learned: "Выучено"
@@ -15,29 +16,23 @@ enum VocabFilter: String, CaseIterable, Identifiable {
     }
 }
 
-struct TrainingSession: Identifiable {
-    let id = UUID()
-    let words: [VocabWord]
-}
-
-/// Раздел «Учить слова».
+/// Раздел «Словарь»: все сохранённые слова и фразы.
 struct VocabularyView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \VocabWord.addedAt, order: .reverse) private var words: [VocabWord]
 
     @State private var filter: VocabFilter = .all
     @State private var search = ""
-    @State private var training: TrainingSession?
     @State private var selected: VocabWord?
 
-    private var due: [VocabWord] { words.filter(\.isDue) }
     private var learnedCount: Int { words.filter { $0.status == .learned }.count }
 
     private var filtered: [VocabWord] {
         let base: [VocabWord]
         switch filter {
         case .all: base = words
-        case .due: base = due
+        case .words: base = words.filter { !$0.isPhrase }
+        case .phrases: base = words.filter(\.isPhrase)
         case .new: base = words.filter { $0.status == .new }
         case .learning: base = words.filter { $0.status == .learning }
         case .learned: base = words.filter { $0.status == .learned }
@@ -83,7 +78,7 @@ struct VocabularyView: View {
                         Label(words.isEmpty ? "Словарь пуст" : "Ничего не найдено", systemImage: "graduationcap")
                     } description: {
                         Text(words.isEmpty
-                             ? "Нажмите на слово во время чтения и выберите «Учить» — оно появится здесь."
+                             ? "Во время чтения дважды коснитесь слова (или один раз — предложения) и нажмите ＋."
                              : "Попробуйте другой фильтр или запрос.")
                     }
                     .listRowBackground(Color.clear)
@@ -111,45 +106,24 @@ struct VocabularyView: View {
             }
             .scrollContentBackground(.hidden)
             .background { AmbientBackground() }
-            .navigationTitle("Учить слова")
+            .navigationTitle("Словарь")
             .searchable(text: $search, prompt: "Поиск слова или перевода")
             .sheet(item: $selected) { word in
                 VocabDetailView(word: word)
-            }
-            .fullScreenCover(item: $training) { session in
-                FlashcardsView(session: session)
             }
         }
     }
 
     private var header: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                StatChip(value: "\(words.count)", title: "Всего", systemImage: "text.book.closed.fill", tint: .indigo)
-                StatChip(value: "\(due.count)", title: "К повтору", systemImage: "clock.arrow.circlepath", tint: .orange)
-                StatChip(value: "\(learnedCount)", title: "Выучено", systemImage: "checkmark.seal.fill", tint: .green)
-            }
-            Button(action: startTraining) {
-                Label(due.isEmpty ? "Повторить все слова" : "Тренировка · \(min(due.count, 20)) слов",
-                      systemImage: "rectangle.on.rectangle.angled")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .disabled(words.isEmpty)
+        HStack(spacing: 12) {
+            StatChip(value: "\(words.filter { !$0.isPhrase }.count)", title: "Слов", systemImage: "textformat.abc", tint: .indigo)
+            StatChip(value: "\(words.filter(\.isPhrase).count)", title: "Фраз", systemImage: "text.quote", tint: .teal)
+            StatChip(value: "\(learnedCount)", title: "Выучено", systemImage: "checkmark.seal.fill", tint: .green)
         }
     }
 
-    private func startTraining() {
-        let pool = due.isEmpty ? words : due
-        let selection = Array(pool.shuffled().prefix(20))
-        guard !selection.isEmpty else { return }
-        training = TrainingSession(words: selection)
-    }
-
     private func wordsSuffix(_ count: Int) -> String {
+        if filter == .phrases { return count == 1 ? "фраза" : "фраз" }
         let mod10 = count % 10, mod100 = count % 100
         if mod10 == 1 && mod100 != 11 { return "слово" }
         if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "слова" }
@@ -165,11 +139,12 @@ struct VocabRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(word.word)
-                        .font(.system(.headline, design: .serif))
+                        .font(word.isPhrase ? .system(.subheadline, design: .serif).italic() : .system(.headline, design: .serif))
+                        .lineLimit(word.isPhrase ? 3 : 1)
                     if let pos = word.partOfSpeech {
                         Text(pos).font(.caption2).foregroundStyle(.secondary)
                     }
-                    if word.isDue && word.status != .new {
+                    if word.isDue {
                         Image(systemName: "clock.fill").font(.caption2).foregroundStyle(.orange)
                     }
                 }
@@ -177,7 +152,7 @@ struct VocabRow: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                if !word.context.isEmpty {
+                if !word.context.isEmpty && !word.isPhrase {
                     Text(word.context)
                         .font(.caption)
                         .foregroundStyle(.tertiary)

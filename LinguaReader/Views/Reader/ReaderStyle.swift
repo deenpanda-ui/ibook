@@ -49,7 +49,19 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
         }
     }
 
-    var highlight: UIColor { accent.withAlphaComponent(isDark ? 0.35 : 0.2) }
+    var highlight: UIColor { accent.withAlphaComponent(isDark ? 0.28 : 0.16) }
+
+    /// Цвет «пузыря» перевода (текст в нём белый).
+    var popover: UIColor {
+        switch self {
+        case .paper, .mist: UIColor(hex: 0x4F4CC9)
+        case .sepia: UIColor(hex: 0x9A4A26)
+        case .night: UIColor(hex: 0x4644B0)
+        }
+    }
+
+    /// Цвет текста выделенного слова поверх «таблетки».
+    var highlightedWordText: UIColor { isDark ? background : .white }
 
     var isDark: Bool { self == .night }
 
