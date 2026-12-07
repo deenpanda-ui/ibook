@@ -1,4 +1,4 @@
-# Lingua Reader — читаем книги на английском
+# Montara — читаем книги на английском
 
 Приложение для iPhone и iPad (iOS 26 / iOS 27) на SwiftUI с интерфейсом Liquid Glass («жидкое стекло»).
 
