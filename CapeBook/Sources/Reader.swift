@@ -1164,6 +1164,8 @@ final class BrightnessSlider: UIControl {
         thumb.clipsToBounds = true
         thumb.layer.borderWidth = 0.5
         thumb.layer.borderColor = UIColor.black.withAlphaComponent(0.15).cgColor
+        track.isHidden = true      // полоски не видно — по невидимой дорожке ездит только стеклянная кнопка
+        fill.isHidden = true
         [track, fill, thumb].forEach { $0.isUserInteractionEnabled = false; addSubview($0) }
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(_:))))
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
