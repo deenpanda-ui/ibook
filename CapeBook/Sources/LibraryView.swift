@@ -6,6 +6,7 @@ struct LibraryView: View {
     @State private var importing = false
     @State private var reading: Book?
     @State private var toDelete: Book?
+    @State private var notesFor: Book?
     private static var autoOpened = false        // при запуске приложения — сразу в книгу, которую читали
 
     /// Читаемая сейчас книга — первой; дальше недавно открытые, потом новые
@@ -72,6 +73,10 @@ struct LibraryView: View {
             .fileImporter(isPresented: $importing, allowedContentTypes: types, allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { for u in urls { store.importBook(from: u) } }
             }
+            .sheet(item: $notesFor) { book in
+                NavigationStack { VoiceNotesListView(bookID: book.id) }
+                    .presentationDetents([.medium, .large])
+            }
             .fullScreenCover(item: $reading) { book in
                 ReaderScreen(book: book).ignoresSafeArea()
                     .statusBarHidden(true)
@@ -99,6 +104,9 @@ struct LibraryView: View {
                 store.quotesFilter = book.id
                 store.tab = 1
             } label: { Label("Цитаты из книги", systemImage: "quote.opening") }
+            if store.voiceNotes.contains(where: { $0.bookID == book.id }) {
+                Button { notesFor = book } label: { Label("Голосовые заметки", systemImage: "mic") }
+            }
             ShareLink(item: store.fileURL(book)) { Label("Поделиться книгой", systemImage: "square.and.arrow.up") }
             Button {
                 var b = book

@@ -21,6 +21,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key><string>Микрофон нужен, чтобы надиктовать голосовую заметку к книге.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Распознавание речи превращает надиктованную заметку в текст.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Literata-Regular.ttf</string>

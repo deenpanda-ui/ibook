@@ -14,6 +14,7 @@ struct QuotesView: View {
         let title: String
         let author: String
         let quotes: [Quote]
+        let reflection: String?
     }
 
     private var matching: [Quote] {
@@ -29,16 +30,23 @@ struct QuotesView: View {
             if map[q.bookID] == nil { order.append(q.bookID) }
             map[q.bookID, default: []].append(q)
         }
-        return order.map { id in
+        var result = order.map { id in
             let qs = map[id]!
-            return Group(id: id, title: qs[0].bookTitle, author: qs[0].bookAuthor, quotes: qs)
+            return Group(id: id, title: qs[0].bookTitle, author: qs[0].bookAuthor, quotes: qs, reflection: store.book(id)?.reflection)
         }
+        // книги, где есть только «Моя рефлексия» без цитат
+        for b in store.books where b.reflection != nil && map[b.id] == nil {
+            if query.isEmpty || b.reflection!.localizedCaseInsensitiveContains(query) || b.title.localizedCaseInsensitiveContains(query) {
+                result.append(Group(id: b.id, title: b.title, author: b.author, quotes: [], reflection: b.reflection))
+            }
+        }
+        return result
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if !store.quotes.isEmpty && query.isEmpty {
+                if !store.quotes.isEmpty && query.isEmpty {   // случайная цитата
                     Section {
                         Button { showRandom = true } label: {
                             Label("Случайная цитата", systemImage: "shuffle")
@@ -64,10 +72,12 @@ struct QuotesView: View {
                                     }
                                 }
                                 Spacer()
+                                if !g.quotes.isEmpty {
                                 Text("\(g.quotes.count)")
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .padding(.horizontal, 10).padding(.vertical, 4)
                                     .background(Color.green.opacity(0.25), in: Capsule())
+                                }
                                 Image(systemName: "chevron.down")
                                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(open ? 180 : 0))
@@ -76,13 +86,14 @@ struct QuotesView: View {
                         }
                         .buttonStyle(.plain)
                         if open {
+                            if let r = g.reflection { reflectionRow(r, title: g.title) }
                             ForEach(g.quotes) { q in quoteRow(q) }
                         }
                     }
                 }
             }
             .overlay {
-                if store.quotes.isEmpty {
+                if store.quotes.isEmpty && !store.books.contains(where: { $0.reflection != nil }) {
                     ContentUnavailableView("Пока нет цитат", systemImage: "quote.opening",
                                            description: Text("Выделите текст в книге и нажмите «В цитаты»."))
                 } else if !query.isEmpty && groups.isEmpty {
@@ -105,6 +116,20 @@ struct QuotesView: View {
         guard let id = store.quotesFilter else { return }
         openBooks.insert(id)
         store.quotesFilter = nil
+    }
+
+    /// Блок «Моя рефлексия» — мысли о книге после прочтения
+    private func reflectionRow(_ text: String, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Моя рефлексия", systemImage: "sparkles").font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+            Text(text).font(.custom("Literata-Regular", size: 18)).lineSpacing(2)
+        }
+        .padding(.vertical, 6)
+        .listRowBackground(Color.green.opacity(0.10))
+        .contextMenu {
+            Button { UIPasteboard.general.string = text } label: { Label("Скопировать", systemImage: "doc.on.doc") }
+            ShareLink(item: "Моя рефлексия о книге «\(title)»\n\n" + text) { Label("Поделиться", systemImage: "square.and.arrow.up") }
+        }
     }
 
     private func quoteRow(_ q: Quote) -> some View {

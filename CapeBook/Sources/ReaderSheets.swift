@@ -8,6 +8,7 @@ struct TocView: View {
     let onBookmark: (Bookmark) -> Void
     var currentPlace: (chapter: Int, range: NSRange) = (0, NSRange(location: 0, length: 0))
     var onToggleBookmark: () -> Void = {}
+    var onVoiceNotes: (() -> Void)? = nil
     var onSettings: () -> Void = {}
     var progress: Double = 0
     var liveSeconds: Int = 0                       // ещё не сохранённое время текущего чтения
@@ -38,6 +39,13 @@ struct TocView: View {
                     }
                     .pickerStyle(.segmented)
                     .frame(maxWidth: 290)
+                }
+                if let onVoiceNotes {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { onVoiceNotes() } label: { Image(systemName: "mic") }
+                            .tint(.green)
+                            .accessibilityLabel("Голосовые заметки")
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { onSettings() } label: {
@@ -255,6 +263,13 @@ struct ReaderSettingsView: View {
                     Text(settings.swapTapZones
                          ? "Тап по левому краю — следующая страница, по правому — предыдущая."
                          : "Тап по правому краю — следующая страница, по левому — предыдущая.")
+                }
+                Section {
+                    NavigationLink {
+                        VoiceNotesSettingsView(enabled: $settings.voiceNotes)
+                    } label: {
+                        LabeledContent("Голосовые заметки", value: settings.voiceNotes ? "Вкл." : "Выкл.")
+                    }
                 }
                 Section {
                     Toggle("Листать страницы кнопками громкости", isOn: $settings.volumeKeys)

@@ -1,0 +1,467 @@
+import SwiftUI
+import AVFoundation
+import Speech
+
+// MARK: - Голосовая заметка: надиктованная мысль, привязанная к книге и странице
+
+struct VoiceNote: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var bookID: UUID
+    var bookTitle: String
+    var chapter: Int
+    var offset: Int
+    var pageLabel: String          // «стр. 57 из 312» — как было на экране
+    var text: String
+    var seconds: Int
+    var createdAt: Date = Date()
+}
+
+// MARK: - Запись с распознаванием речи на лету (русский язык, на устройстве, если iOS это умеет)
+
+@MainActor
+final class VoiceRecorder: ObservableObject {
+    @Published var isRecording = false
+    @Published var level: Float = 0            // 0…1 — индикатор голоса
+    @Published var elapsed: TimeInterval = 0
+    @Published var text = ""                   // распознанный текст, растёт по ходу речи
+    @Published var error: String?
+
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))
+    private var startedAt = Date()
+    private var tick: Timer?
+    private var committed = ""                 // текст прошлых отрезков (распознавание иногда начинает заново)
+
+    static var onDevice: Bool { SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))?.supportsOnDeviceRecognition ?? false }
+
+    /// Спросить доступ к микрофону и распознаванию речи
+    static func requestPermissions() async -> String? {
+        let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+        guard speech == .authorized else { return "Нет доступа к распознаванию речи. Разрешите в Настройках → CapeBook." }
+        let mic = await AVAudioApplication.requestRecordPermission()
+        guard mic else { return "Нет доступа к микрофону. Разрешите в Настройках → CapeBook." }
+        return nil
+    }
+
+    func start() async {
+        guard !isRecording else { return }
+        error = nil
+        if let e = await Self.requestPermissions() { error = e; return }
+        guard let recognizer, recognizer.isAvailable else { error = "Распознавание русской речи сейчас недоступно."; return }
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch { self.error = "Не удалось включить микрофон."; return }
+
+        text = ""; committed = ""; elapsed = 0; level = 0
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        req.addsPunctuation = true
+        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        request = req
+
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            req.append(buffer)
+            let lvl = Self.rms(buffer)
+            Task { @MainActor in self?.level = lvl }
+        }
+        engine.prepare()
+        do { try engine.start() } catch { self.error = "Микрофон не запустился."; cleanup(); return }
+
+        task = recognizer.recognitionTask(with: req) { [weak self] result, err in
+            Task { @MainActor in
+                guard let self else { return }
+                if let r = result {
+                    let t = r.bestTranscription.formattedString
+                    self.text = self.committed.isEmpty ? t : self.committed + " " + t
+                    if r.isFinal, self.isRecording { self.committed = self.text }   // пауза в речи — запомнить и слушать дальше
+                }
+                if err != nil, self.isRecording, self.text.isEmpty { self.error = "Не получилось распознать речь." }
+            }
+        }
+        startedAt = Date()
+        isRecording = true
+        tick = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.elapsed = Date().timeIntervalSince(self.startedAt)
+                self.level *= 0.85
+            }
+        }
+        UIApplication.shared.isIdleTimerDisabled = true
+        Diagnostics.log("заметка: запись началась (на устройстве: \(recognizer.supportsOnDeviceRecognition))")
+    }
+
+    /// Остановить запись и вернуть итоговый текст (дождавшись последних слов)
+    func stop() async -> String {
+        guard isRecording else { return text }
+        isRecording = false
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        try? await Task.sleep(for: .milliseconds(700))        // распознаватель дописывает хвост
+        let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleanup()
+        Diagnostics.log("заметка: запись остановлена, \(result.count) зн.")
+        return result
+    }
+
+    func cancel() {
+        isRecording = false
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        cleanup()
+    }
+
+    private func cleanup() {
+        task?.cancel(); task = nil
+        request = nil
+        tick?.invalidate(); tick = nil
+        level = 0
+        UIApplication.shared.isIdleTimerDisabled = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    nonisolated private static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
+        guard let ch = buffer.floatChannelData?[0] else { return 0 }
+        let n = Int(buffer.frameLength)
+        guard n > 0 else { return 0 }
+        var sum: Float = 0
+        for i in 0..<n { sum += ch[i] * ch[i] }
+        let db = 20 * log10(max(sqrt(sum / Float(n)), 0.000_01))
+        return max(0, min(1, (db + 50) / 45))                  // −50 дБ…−5 дБ → 0…1
+    }
+}
+
+// MARK: - Панель записи: красная кнопка Rec/Stop, таймер, мигающая точка, индикатор голоса, текст
+
+struct VoiceRecorderPanel: View {
+    @ObservedObject var recorder: VoiceRecorder
+    var hint: String = "Нажмите и говорите. Нажмите ещё раз — заметка сохранится."
+    let onFinish: (String, Int) -> Void
+
+    @State private var blink = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 18) {
+                Button {
+                    Task {
+                        if recorder.isRecording {
+                            let secs = Int(recorder.elapsed)
+                            let t = await recorder.stop()
+                            onFinish(t, secs)
+                        } else {
+                            await recorder.start()
+                        }
+                    }
+                } label: {
+                    ZStack {
+                        Circle().fill(Color.red).frame(width: 68, height: 68)
+                            .shadow(color: .red.opacity(recorder.isRecording ? 0.5 : 0.2), radius: recorder.isRecording ? 12 : 4)
+                        if recorder.isRecording {
+                            RoundedRectangle(cornerRadius: 5).fill(.white).frame(width: 24, height: 24)
+                        } else {
+                            Text("REC").font(.system(size: 15, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(recorder.isRecording ? "Остановить запись" : "Начать запись")
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Circle().fill(Color.red).frame(width: 9, height: 9)
+                            .opacity(recorder.isRecording ? (blink ? 1 : 0.15) : 0.25)
+                            .animation(recorder.isRecording ? .easeInOut(duration: 0.6).repeatForever() : .default, value: blink)
+                        Text(Self.clock(recorder.elapsed))
+                            .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                    }
+                    LevelBars(level: recorder.isRecording ? recorder.level : 0)
+                        .frame(height: 22)
+                }
+                Spacer(minLength: 0)
+            }
+            if !recorder.text.isEmpty {
+                ScrollView {
+                    Text(recorder.text).font(.body).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 120)
+            } else {
+                Text(recorder.error ?? hint)
+                    .font(.footnote)
+                    .foregroundStyle(recorder.error == nil ? Color.secondary : Color.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onChange(of: recorder.isRecording) { _, on in blink = on }
+    }
+
+    static func clock(_ t: TimeInterval) -> String {
+        let s = Int(t)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// Индикатор голоса — столбики, которые «прыгают» под громкость
+struct LevelBars: View {
+    let level: Float
+    private let count = 18
+    var body: some View {
+        HStack(alignment: .center, spacing: 3) {
+            ForEach(0..<count, id: \.self) { i in
+                let shape = 0.35 + 0.65 * sin(Double(i) / Double(count - 1) * .pi)
+                let h = max(0.12, Double(level) * shape)
+                Capsule()
+                    .fill(level > 0.02 ? Color.red.opacity(0.85) : Color.secondary.opacity(0.35))
+                    .frame(width: 4)
+                    .frame(maxHeight: .infinity)
+                    .scaleEffect(x: 1, y: h, anchor: .center)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: level)
+    }
+}
+
+// MARK: - Окошко записи в режиме чтения
+
+struct VoiceNoteSheet: View {
+    @StateObject private var recorder = VoiceRecorder()
+    let onSave: (String, Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Голосовая заметка").font(.headline)
+            VoiceRecorderPanel(recorder: recorder) { text, secs in
+                if !text.isEmpty { onSave(text, secs) }
+                dismiss()
+            }
+        }
+        .padding(20)
+        .task { await recorder.start() }                 // открыли — запись сразу пошла
+        .onDisappear { if recorder.isRecording { recorder.cancel() } }
+    }
+}
+
+// MARK: - Заметки к книге: копировать одну или все сразу
+
+struct VoiceNotesListView: View {
+    @EnvironmentObject var store: Store
+    let bookID: UUID
+    var onOpen: ((VoiceNote) -> Void)? = nil
+    @State private var copied: UUID?
+    @State private var copiedAll = false
+
+    private var notes: [VoiceNote] {
+        store.voiceNotes.filter { $0.bookID == bookID }.sorted { ($0.chapter, $0.offset, $0.createdAt) < ($1.chapter, $1.offset, $1.createdAt) }
+    }
+    private var allText: String {
+        let title = store.book(bookID)?.title ?? notes.first?.bookTitle ?? ""
+        let body = notes.map { n in
+            "[\(n.pageLabel), \(n.createdAt.formatted(.dateTime.day().month().hour().minute()))]\n\(n.text)"
+        }.joined(separator: "\n\n")
+        return "Мои мысли при чтении книги «\(title)»\n\n" + body
+    }
+
+    var body: some View {
+        List {
+            ForEach(notes) { n in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(n.pageLabel, systemImage: "mic.fill").font(.caption.weight(.semibold)).foregroundStyle(.green)
+                        Spacer()
+                        Text(n.createdAt.formatted(.dateTime.day().month().hour().minute())).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(n.text).font(.body).textSelection(.enabled)
+                    HStack(spacing: 16) {
+                        Button {
+                            UIPasteboard.general.string = n.text
+                            copied = n.id
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        } label: {
+                            Label(copied == n.id ? "Скопировано" : "Копировать", systemImage: copied == n.id ? "checkmark" : "doc.on.doc")
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.borderless)
+                        if let onOpen {
+                            Button { onOpen(n) } label: { Label("К странице", systemImage: "book").font(.subheadline) }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                    .tint(.green)
+                }
+                .padding(.vertical, 4)
+                .swipeActions {
+                    Button(role: .destructive) { store.deleteVoiceNote(n) } label: { Label("Удалить", systemImage: "trash") }
+                }
+            }
+        }
+        .overlay {
+            if notes.isEmpty {
+                ContentUnavailableView("Заметок пока нет", systemImage: "mic",
+                                       description: Text("Во время чтения нажмите на маленький язычок вверху экрана и надиктуйте мысль."))
+            }
+        }
+        .navigationTitle("Голосовые заметки")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !notes.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        UIPasteboard.general.string = allText
+                        copiedAll = true
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } label: {
+                        Label(copiedAll ? "Скопировано" : "Копировать всё", systemImage: copiedAll ? "checkmark" : "doc.on.doc.fill")
+                    }
+                    .tint(.green)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Настройки: включить заметки и проверить запись
+
+struct VoiceNotesSettingsView: View {
+    @Binding var enabled: Bool
+    @StateObject private var recorder = VoiceRecorder()
+    @State private var lastTest = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Голосовые заметки", isOn: $enabled)
+            } footer: {
+                Text("Если выключить, язычок записи в книге и раздел заметок пропадут. Сохранённые заметки останутся.")
+            }
+            Section("Проверка записи") {
+                VoiceRecorderPanel(recorder: recorder, hint: "Нажмите REC и скажите пару фраз — проверим микрофон и распознавание.") { text, _ in
+                    lastTest = text.isEmpty ? "Ничего не распознано — попробуйте говорить чуть громче." : text
+                }
+                .padding(.vertical, 6)
+                if !lastTest.isEmpty && !recorder.isRecording {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Распознано:").font(.caption).foregroundStyle(.secondary)
+                        Text(lastTest)
+                    }
+                }
+            }
+            Section("Распознавание речи") {
+                LabeledContent("Модель", value: "Встроенная в iOS, русский")
+                LabeledContent("Работает", value: VoiceRecorder.onDevice ? "на телефоне, без интернета" : "через интернет (Apple)")
+            } footer: {
+                Text("Модель GigaAM можно будет подключить отдельно — для неё нужна загрузка около 200–300 МБ.")
+            }
+        }
+        .navigationTitle("Голосовые заметки")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { if recorder.isRecording { recorder.cancel() } }
+    }
+}
+
+// MARK: - «Вы прочитали книгу!»: статистика по книге и «Моя рефлексия»
+
+struct FinishedBookView: View {
+    @EnvironmentObject var store: Store
+    let bookID: UUID
+    var liveSeconds: Int = 0
+    @State private var reflection = ""
+    @State private var saved = false
+    @FocusState private var editing: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let book = store.book(bookID)
+        let mine = store.sessions.filter { $0.bookID == bookID }
+        let total = mine.reduce(0) { $0 + $1.seconds } + liveSeconds
+        let days = ReadingDays.count(store.sessions, book: bookID)
+        let first = mine.map(\.start).min()
+        let pages = mine.reduce(0) { $0 + $1.pages }
+        let quotes = store.quotes.filter { $0.bookID == bookID }.count
+        let notes = store.voiceNotes.filter { $0.bookID == bookID }.count
+        return NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    VStack(spacing: 10) {
+                        Text("📖").font(.system(size: 64))
+                        Text("Вы прочитали книгу!").font(.custom("Literata-Bold", size: 30)).multilineTextAlignment(.center)
+                        if let b = book {
+                            Text("«\(b.title)»").font(.custom("Literata-Regular", size: 19)).multilineTextAlignment(.center)
+                            if !b.author.isEmpty { Text(b.author).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .padding(.top, 10)
+
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        stat(TocView.duration(total), "за чтением")
+                        stat("\(days)", "дней чтения")
+                        if let first {
+                            let span = (Calendar.current.dateComponents([.day], from: ReadingDays.day(first), to: ReadingDays.day(Date())).day ?? 0) + 1
+                            stat("\(span)", "дней от начала")
+                        }
+                        stat("\(pages)", "страниц прочитано")
+                        if days > 0 { stat(TocView.duration(total / max(1, days)), "в среднем в день") }
+                        stat("\(quotes)", "цитат")
+                        if notes > 0 { stat("\(notes)", "голосовых заметок") }
+                    }
+                    if let first {
+                        Text("Читали с \(first.formatted(.dateTime.day().month().year())) по \(Date().formatted(.dateTime.day().month().year()))")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Моя рефлексия").font(.headline)
+                        Text("Впечатления и мысли о книге — сохранятся в «Цитатах» отдельным блоком.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        TextEditor(text: $reflection)
+                            .focused($editing)
+                            .frame(minHeight: 150)
+                            .scrollContentBackground(.hidden)
+                            .padding(10)
+                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        Button {
+                            store.setReflection(reflection, for: bookID)
+                            saved = true
+                            editing = false
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        } label: {
+                            Text(saved ? "Сохранено ✓" : "Сохранить рефлексию").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.green)
+                        .disabled(reflection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .padding(20)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Готово") {
+                        if !reflection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { store.setReflection(reflection, for: bookID) }
+                        dismiss()
+                    }
+                    .tint(.green)
+                }
+            }
+        }
+        .onAppear { reflection = store.book(bookID)?.reflection ?? "" }
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value).font(.title3.weight(.bold))
+            Text(label).font(.footnote).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}

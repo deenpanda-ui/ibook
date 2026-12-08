@@ -242,6 +242,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
             if dragging { self.chromeHideWork?.cancel() } else { self.setChrome(hidden: false) }   // отпустили — ещё 2 с на экране
         }
         view.addSubview(brightness)
+        setupMicTab()
         backButton = make("chevron.backward", #selector(close))
         tocButton = make("list.bullet", #selector(showToc))
         progressLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
@@ -562,6 +563,17 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
             // пока идёт перелистывание по тапу, свайп не начинать: одновременно они роняют приложение
             if turning { return false }
             if Date().timeIntervalSince(panTouchStart) > 0.45 { return false }
+            // свайп за последнюю (или перед первой) страницу: iOS в этом месте падает — не даём начать.
+            // Вперёд с последней страницы — открываем «Вы прочитали книгу!»
+            if let pan = g as? UIPanGestureRecognizer, let cur = pageVC.viewControllers?.first {
+                let forward = pan.velocity(in: view).x < 0
+                let next = forward ? pageViewController(pageVC, viewControllerAfter: cur)
+                                   : pageViewController(pageVC, viewControllerBefore: cur)
+                if next == nil {
+                    if forward { DispatchQueue.main.async { self.showFinished() } }
+                    return false
+                }
+            }
         }
         return true
     }
@@ -621,7 +633,11 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         guard let cur = pageVC.viewControllers?.first,
               let vc = (forward ? pageViewController(pageVC, viewControllerAfter: cur)
                                 : pageViewController(pageVC, viewControllerBefore: cur)) as? PageViewController
-        else { pendingTurns = 0; return }
+        else {
+            pendingTurns = 0
+            if forward { showFinished() }          // дальше страниц нет — книга дочитана
+            return
+        }
         turning = true
         turnStarted = Date()
         let started = turnStarted
@@ -650,6 +666,98 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         current = (vc.chapter, vc.page)
         pageChanged()
     }
+    // MARK: «Вы прочитали книгу!»
+    private var finishedShownAt = Date.distantPast
+    private func showFinished() {
+        guard presentedViewController == nil, Date().timeIntervalSince(finishedShownAt) > 2 else { return }
+        finishedShownAt = Date()
+        book.progress = 1
+        savePosition()                                 // книга отмечается прочитанной
+        Diagnostics.log("книга дочитана — окно итогов")
+        let host = UIHostingController(rootView: FinishedBookView(bookID: book.id, liveSeconds: timer.currentSeconds)
+            .environmentObject(Store.shared))
+        if let sheet = host.sheetPresentationController { sheet.detents = [.large()]; sheet.prefersGrabberVisible = true }
+        present(host, animated: true)
+    }
+
+    // MARK: голосовые заметки
+    private let micTab = UIButton(type: .custom)
+    private func setupMicTab() {
+        var cfg = UIButton.Configuration.plain()
+        cfg.image = UIImage(systemName: "mic.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
+        cfg.contentInsets = .zero
+        micTab.configuration = cfg
+        micTab.backgroundColor = UIColor.black.withAlphaComponent(0.06)
+        micTab.layer.cornerRadius = 9
+        micTab.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]   // «язычок», свисающий сверху
+        micTab.addTarget(self, action: #selector(openVoiceNote), for: .touchUpInside)
+        view.addSubview(micTab)
+        applyMicTab()
+    }
+    private func applyMicTab() {
+        micTab.isHidden = !settings.voiceNotes
+        let dark = settings.theme.isDark
+        micTab.tintColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.4)
+        micTab.backgroundColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.07)
+        let safe = view.window?.safeAreaInsets ?? view.safeAreaInsets
+        micTab.frame = CGRect(x: view.bounds.width / 2 - 22, y: max(safe.top, 20) + 2, width: 44, height: 18)
+        view.bringSubviewToFront(micTab)
+    }
+    private var currentPageLabel: String {
+        let p = pages(current.chapter)
+        let n = numberText(current.chapter, current.page, p.count)
+        return n.isEmpty ? "глава \(current.chapter + 1), стр. \(current.page + 1)" : "стр. " + n
+    }
+    @objc private func openVoiceNote() {
+        guard presentedViewController == nil else { return }
+        setChrome(hidden: true)
+        volumePager.stop()                              // микрофону нужна своя аудиосессия
+        let chapter = current.chapter, offset = currentOffset(), label = currentPageLabel
+        let id = book.id, title = book.title
+        let host = UIHostingController(rootView: VoiceNoteSheet { [weak self] text, secs in
+            Store.shared.addVoiceNote(VoiceNote(bookID: id, bookTitle: title, chapter: chapter, offset: offset,
+                                                pageLabel: label, text: text, seconds: secs))
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            self?.toast("Заметка сохранена")
+        }.onDisappear { [weak self] in self?.applyVolumeKeys() })
+        if let sheet = host.sheetPresentationController {
+            let small = UISheetPresentationController.Detent.Identifier("voice")
+            sheet.detents = [.custom(identifier: small) { _ in 300 }, .medium()]
+            sheet.largestUndimmedDetentIdentifier = small
+            sheet.prefersGrabberVisible = true
+        }
+        present(host, animated: true)
+    }
+    private func showVoiceNotesList() {
+        let host = UIHostingController(rootView: NavigationStack {
+            VoiceNotesListView(bookID: book.id) { [weak self] n in
+                guard let self else { return }
+                self.dismiss(animated: true)
+                let p = self.pages(n.chapter)
+                self.show(n.chapter, p.page(containing: n.offset), animated: false, forward: true)
+                self.savePosition()
+            }
+        }.environmentObject(Store.shared))
+        if let sheet = host.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
+        present(host, animated: true)
+    }
+    private func toast(_ text: String) {
+        let l = PaddedLabel()
+        l.text = text
+        l.font = .systemFont(ofSize: 15, weight: .semibold)
+        l.textColor = .white
+        l.backgroundColor = UIColor.black.withAlphaComponent(0.7)
+        l.layer.cornerRadius = 16
+        l.clipsToBounds = true
+        l.sizeToFit()
+        l.center = CGPoint(x: view.bounds.midX, y: view.bounds.height * 0.18)
+        l.alpha = 0
+        view.addSubview(l)
+        UIView.animate(withDuration: 0.25) { l.alpha = 1 } completion: { _ in
+            UIView.animate(withDuration: 0.4, delay: 1.4) { l.alpha = 0 } completion: { _ in l.removeFromSuperview() }
+        }
+    }
+
     // MARK: картинки — по нажатию открываются на весь экран с увеличением
     private func openImage(at g: UIGestureRecognizer) -> Bool {
         guard !hasSelection, let page = pageVC.viewControllers?.first as? PageViewController,
@@ -767,6 +875,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         brightness.frame = CGRect(x: view.bounds.width - ins.right / 2 - 13, y: ins.top + 20, width: 26, height: 270)
         brightness.transform = bt
         for b in chromeViews { view.bringSubviewToFront(b) }
+        applyMicTab()
     }
 
     // MARK: меню выделения — «В цитаты» и «Поделиться»
@@ -875,6 +984,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
             self.applyOrientation()
             self.applyTapZones()
             self.applyVolumeKeys()
+            self.applyMicTab()
         })
         if let sheet = host.sheetPresentationController {
             // невысокая панель, страница сверху не затемняется — изменения видны сразу
@@ -888,6 +998,10 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         present(host, animated: true)
     }
     @objc private func showToc() {
+        var notesAction: (() -> Void)? = nil
+        if settings.voiceNotes {
+            notesAction = { [weak self] in self?.dismiss(animated: true) { self?.showVoiceNotesList() } }
+        }
         setChrome(hidden: true)
         let entries = content.toc.isEmpty
             ? (0..<content.chapterCount).map { TocEntry(title: "Глава \($0 + 1)", chapter: $0, anchor: nil, block: nil, level: 1) }
@@ -906,6 +1020,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
             },
             currentPlace: (current.chapter, currentRange),
             onToggleBookmark: { [weak self] in self?.toggleBookmark() },
+            onVoiceNotes: notesAction,
             onSettings: { [weak self] in
                 self?.dismiss(animated: true) { self?.showSettings() }
             },
@@ -1418,4 +1533,15 @@ final class ImageViewerController: UIViewController, UIScrollViewDelegate {
         }
     }
     @objc private func close() { dismiss(animated: true) }
+}
+
+
+/// Подпись с отступами — для всплывающего «Заметка сохранена»
+final class PaddedLabel: UILabel {
+    override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: 16, dy: 8)) }
+    override var intrinsicContentSize: CGSize {
+        let s = super.intrinsicContentSize
+        return CGSize(width: s.width + 32, height: s.height + 16)
+    }
+    override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
 }

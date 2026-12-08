@@ -53,6 +53,12 @@ struct StatsView: View {
                         tile("\(store.books.filter { $0.isRead }.count)", "книг прочитано")
                         tile(fmt(averagePerDay), "в среднем в день")
                     }
+                    if !store.voiceNotes.isEmpty {
+                        HStack(spacing: 12) {
+                            tile("\(store.voiceNotes.count)", "голосовых заметок")
+                            tile("\(store.books.filter { $0.reflection != nil }.count)", "рефлексий о книгах")
+                        }
+                    }
                     finished
                     Button(role: .destructive) { confirmReset = true } label: {
                         Text("Сбросить статистику").frame(maxWidth: .infinity).padding(.vertical, 6)

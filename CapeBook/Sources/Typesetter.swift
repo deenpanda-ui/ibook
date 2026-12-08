@@ -97,7 +97,8 @@ struct ReaderSettings: Equatable {
     var swapTapZones: Bool = false
     var fontWeight: Int = 0            // 0 обычный … 3 жирный
     var hyphenate: Bool = false
-    var volumeKeys: Bool = false       // листать страницы кнопками громкости        // переносы слов по слогам     // тап слева — вперёд, справа — назад
+    var volumeKeys: Bool = false       // листать страницы кнопками громкости
+    var voiceNotes: Bool = true        // голосовые заметки (язычок в книге)        // переносы слов по слогам     // тап слева — вперёд, справа — назад
 
     static func load() -> ReaderSettings {
         let d = UserDefaults.standard
@@ -112,7 +113,8 @@ struct ReaderSettings: Equatable {
             swapTapZones: d.bool(forKey: "rs.swapTapZones"),
             fontWeight: 0,                       // настройка насыщенности убрана
             hyphenate: d.bool(forKey: "rs.hyphenate"),
-            volumeKeys: d.bool(forKey: "rs.volumeKeys"))
+            volumeKeys: d.bool(forKey: "rs.volumeKeys"),
+            voiceNotes: d.object(forKey: "rs.voiceNotes") as? Bool ?? true)
     }
     func save() {
         let d = UserDefaults.standard
@@ -127,6 +129,7 @@ struct ReaderSettings: Equatable {
         d.set(fontWeight, forKey: "rs.fontWeight")
         d.set(hyphenate, forKey: "rs.hyphenate")
         d.set(volumeKeys, forKey: "rs.volumeKeys")
+        d.set(voiceNotes, forKey: "rs.voiceNotes")
     }
 }
 

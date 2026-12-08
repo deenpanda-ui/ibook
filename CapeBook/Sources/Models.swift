@@ -22,6 +22,8 @@ struct Book: Identifiable, Codable, Equatable {
     var isRead: Bool = false
     var readAt: Date?
     var bookmarks: [Bookmark]?        // необязательное поле — старые записи читаются без него
+    var reflection: String?           // «Моя рефлексия» — мысли о прочитанной книге
+    var reflectionAt: Date?
 }
 
 struct Bookmark: Identifiable, Codable, Equatable {
@@ -92,6 +94,7 @@ final class Store: ObservableObject {
     @Published var books: [Book] = []
     @Published var quotes: [Quote] = []
     @Published var sessions: [ReadingSession] = []
+    @Published var voiceNotes: [VoiceNote] = []
     // навигация: открытая вкладка и фильтр цитат (для «Цитаты из книги»)
     @Published var tab = 0
     @Published var quotesFilter: UUID?
@@ -100,11 +103,13 @@ final class Store: ObservableObject {
     private let booksURL = Paths.support.appendingPathComponent("books.json")
     private let quotesURL = Paths.support.appendingPathComponent("quotes.json")
     private let sessionsURL = Paths.support.appendingPathComponent("sessions.json")
+    private let notesURL = Paths.support.appendingPathComponent("voicenotes.json")
 
     init() {
         books = Self.load(booksURL) ?? []
         quotes = Self.load(quotesURL) ?? []
         sessions = Self.load(sessionsURL) ?? []
+        voiceNotes = Self.load(notesURL) ?? []
         // убрать старые записи, где книгу только открывали, но не перелистнули ни страницы
         let before = sessions.count
         sessions.removeAll { $0.pages == 0 }
@@ -125,6 +130,20 @@ final class Store: ObservableObject {
     func saveBooks() { save(books, to: booksURL) }
     func saveQuotes() { save(quotes, to: quotesURL) }
     func saveSessions() { save(sessions, to: sessionsURL) }
+    func saveVoiceNotes() { save(voiceNotes, to: notesURL) }
+
+    // голосовые заметки
+    func addVoiceNote(_ n: VoiceNote) { voiceNotes.append(n); saveVoiceNotes() }
+    func deleteVoiceNote(_ n: VoiceNote) { voiceNotes.removeAll { $0.id == n.id }; saveVoiceNotes() }
+
+    // рефлексия о книге
+    func setReflection(_ text: String, for id: UUID) {
+        guard var b = book(id) else { return }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        b.reflection = t.isEmpty ? nil : t
+        b.reflectionAt = t.isEmpty ? nil : Date()
+        update(b)
+    }
 
     // книги
     func book(_ id: UUID) -> Book? { books.first { $0.id == id } }
