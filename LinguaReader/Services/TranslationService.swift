@@ -19,20 +19,34 @@ final class TranslationService {
     @ObservationIgnored private var waiter: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var cache: [String: String] = [:]
 
+    /// Языки, на которые можно переводить.
+    static let targets: [(code: String, title: String)] = [
+        ("ru", "Русский"), ("uk", "Українська"), ("de", "Deutsch"), ("fr", "Français"),
+        ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("pl", "Polski"),
+        ("tr", "Türkçe"), ("zh", "中文"), ("ja", "日本語"), ("ko", "한국어")
+    ]
+
+    var targetCode: String {
+        UserDefaults.standard.string(forKey: ReaderPrefs.targetLanguage) ?? "ru"
+    }
+
     func translate(_ text: String) async throws -> String {
-        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return "" }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let target = targetCode
+        let key = target + "|" + trimmed
         if let cached = cache[key] { return cached }
 
-        if configuration == nil {
+        let wanted = Locale.Language(identifier: target)
+        if configuration == nil || configuration?.target != wanted {
             configuration = TranslationSession.Configuration(
                 source: Locale.Language(identifier: "en"),
-                target: Locale.Language(identifier: "ru")
+                target: wanted
             )
         }
 
         let result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
-            queue.append(Request(text: key, continuation: continuation))
+            queue.append(Request(text: trimmed, continuation: continuation))
             waiter?.resume()
             waiter = nil
         }

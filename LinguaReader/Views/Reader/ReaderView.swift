@@ -1,37 +1,66 @@
 import SwiftUI
 import SwiftData
 
-/// Режим чтения.
+/// Режим чтения: страницы листаются вбок, свайп вниз открывает меню.
 struct ReaderView: View {
     @Bindable var book: Book
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Query private var vocabulary: [VocabWord]
     @Query private var favorites: [FavoriteItem]
 
-    @AppStorage(ReaderPrefs.fontSize) private var fontSize: Double = 19
-    @AppStorage(ReaderPrefs.font) private var fontRaw: String = ReaderFont.newYork.rawValue
-    @AppStorage(ReaderPrefs.lineSpacing) private var lineSpacing: Double = 1.45
-    @AppStorage(ReaderPrefs.theme) private var themeRaw: String = ReaderTheme.paper.rawValue
+    @AppStorage(ReaderPrefs.fontSize) private var fontSize = ReaderPrefs.Defaults.fontSize
+    @AppStorage(ReaderPrefs.font) private var fontRaw = ReaderPrefs.Defaults.font
+    @AppStorage(ReaderPrefs.lineSpacing) private var lineSpacing = ReaderPrefs.Defaults.lineSpacing
+    @AppStorage(ReaderPrefs.sideMargin) private var sideMargin = ReaderPrefs.Defaults.sideMargin
+    @AppStorage(ReaderPrefs.verticalMargin) private var verticalMargin = ReaderPrefs.Defaults.verticalMargin
+    @AppStorage(ReaderPrefs.dayTheme) private var dayThemeID = "original"
+    @AppStorage(ReaderPrefs.nightTheme) private var nightThemeID = "graphite"
+    @AppStorage(ReaderPrefs.customDayBG) private var customDayBG = "F0F0F0"
+    @AppStorage(ReaderPrefs.customDayText) private var customDayText = "141414"
+    @AppStorage(ReaderPrefs.customNightBG) private var customNightBG = "2E2E2E"
+    @AppStorage(ReaderPrefs.customNightText) private var customNightText = "E8E8E8"
+    @AppStorage(ReaderPrefs.tapTranslatesSentence) private var tapTranslatesSentence = true
     @AppStorage("reader.gestureHintSeen") private var gestureHintSeen = false
 
     @State private var content: BookContent?
     @State private var loadFailed = false
     @State private var card: LookupCard?
-    @State private var chromeVisible = true
+    @State private var menuVisible = false
+    @State private var previewThemeID: String?
+    @State private var page = 0
+    @State private var pageCount = 1
     @State private var showGestureHint = false
     @State private var showSettings = false
     @State private var showChapters = false
+    @State private var showCustomColors = false
     @State private var toast: Toast?
     @State private var dictionaryTerm: DictionaryTerm?
     @State private var breakdown: BreakdownRequest?
 
-    private var theme: ReaderTheme { ReaderTheme(rawValue: themeRaw) ?? .paper }
+    private var isDark: Bool { colorScheme == .dark }
+
+    private var themeID: String { isDark ? nightThemeID : dayThemeID }
+
+    private var theme: ReaderTheme {
+        ReaderTheme.resolve(id: previewThemeID ?? themeID, dark: isDark,
+                            customBG: isDark ? customNightBG : customDayBG,
+                            customText: isDark ? customNightText : customDayText)
+    }
+
+    /// Темы текущего режима (день/ночь) + пользовательская.
+    private var themeCycle: [String] {
+        ReaderTheme.themes(dark: isDark).map(\.id) + [ReaderTheme.customID]
+    }
 
     private var style: ReaderStyle {
         ReaderStyle(fontSize: fontSize,
                     font: ReaderFont(rawValue: fontRaw) ?? .newYork,
                     lineSpacing: lineSpacing,
+                    sideMargin: sideMargin,
+                    verticalMargin: verticalMargin,
                     theme: theme)
     }
 
@@ -55,12 +84,19 @@ struct ReaderView: View {
                     vocabulary: vocabularySet,
                     initialProgress: book.chapterProgress,
                     isCardVisible: card != nil,
-                    chromeVisible: chromeVisible,
+                    menuVisible: menuVisible,
+                    tapTranslatesSentence: tapTranslatesSentence,
                     onWord: showWord,
                     onSentence: showSentence,
                     onDismiss: { withAnimation(.snappy(duration: 0.2)) { card = nil } },
-                    onProgress: { book.chapterProgress = $0 },
-                    onChrome: { visible in withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = visible } }
+                    onPage: { current, total in
+                        page = current
+                        pageCount = total
+                        book.chapterProgress = total > 1 ? Double(current) / Double(total - 1) : 0
+                    },
+                    onMenu: { visible in setMenu(visible) },
+                    onNextChapter: { goToChapter(chapterIndex + 1, atEnd: false) },
+                    onPreviousChapter: { goToChapter(chapterIndex - 1, atEnd: true) }
                 )
                 .ignoresSafeArea()
             } else if loadFailed {
@@ -70,17 +106,15 @@ struct ReaderView: View {
                 ProgressView()
             }
 
+            if !menuVisible && card == nil && content != nil {
+                pageIndicator
+            }
+
             popoverLayer
 
-            if card == nil, let content {
-                Group {
-                    if chromeVisible {
-                        bottomBar(content: content)
-                    } else {
-                        menuButton
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            if menuVisible {
+                menuOverlay
+                    .transition(.opacity)
             }
 
             if showGestureHint {
@@ -100,30 +134,23 @@ struct ReaderView: View {
                 ToastView(toast: toast).padding(.top, 8)
             }
         }
-        .navigationTitle(content.map { $0.chapters[chapterIndex].title } ?? book.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(chromeVisible ? .visible : .hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .statusBarHidden(!chromeVisible)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { showChapters = true } label: { Image(systemName: "list.bullet") }
-                    .accessibilityLabel("Оглавление")
-                Button { showSettings = true } label: { Image(systemName: "textformat.size") }
-                    .accessibilityLabel("Настройки текста")
-                Button { withAnimation { showGestureHint = true } } label: { Image(systemName: "hand.tap") }
-                    .accessibilityLabel("Жесты")
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: chromeVisible)
-        .preferredColorScheme(theme.colorScheme)
+        .statusBarHidden(!menuVisible)
+        .animation(.easeInOut(duration: 0.22), value: menuVisible)
         .sheet(isPresented: $showSettings) {
             ReaderSettingsView()
         }
         .sheet(isPresented: $showChapters) {
             ChaptersView(titles: content?.chapters.map(\.title) ?? book.chapterTitles,
                          current: chapterIndex,
-                         onSelect: goToChapter)
+                         onSelect: { goToChapter($0, atEnd: false) })
+        }
+        .sheet(isPresented: $showCustomColors) {
+            CustomColorsView(isDark: isDark) {
+                if isDark { nightThemeID = ReaderTheme.customID } else { dayThemeID = ReaderTheme.customID }
+                previewThemeID = nil
+            }
         }
         .sheet(item: $dictionaryTerm) { term in
             DictionaryView(term: term.term).ignoresSafeArea()
@@ -135,7 +162,125 @@ struct ReaderView: View {
         .task { await load() }
     }
 
-    // MARK: Popover
+    // MARK: Номер страницы
+
+    private var pageIndicator: some View {
+        Text("\(page + 1) / \(pageCount)")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(Color(uiColor: theme.secondaryText))
+            .padding(.bottom, 6)
+            .allowsHitTesting(false)
+    }
+
+    // MARK: Меню (свайп вниз)
+
+    private var menuOverlay: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button { dismiss() } label: {
+                    Label("Назад", systemImage: "chevron.left")
+                        .font(.body.weight(.medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glass)
+                Spacer()
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button { showChapters = true } label: {
+                            Image(systemName: "list.bullet").frame(width: 22, height: 22)
+                        }
+                        .accessibilityLabel("Оглавление")
+                        Button { showSettings = true } label: {
+                            Image(systemName: "textformat.size").frame(width: 22, height: 22)
+                        }
+                        .accessibilityLabel("Настройки чтения")
+                        Button { withAnimation { showGestureHint = true } } label: {
+                            Image(systemName: "hand.tap").frame(width: 22, height: 22)
+                        }
+                        .accessibilityLabel("Жесты")
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+
+            Spacer()
+
+            VStack(spacing: 12) {
+                if let content {
+                    Text("\(content.chapters[chapterIndex].title) · стр. \(page + 1) из \(pageCount)")
+                        .font(.footnote)
+                        .foregroundStyle(Color(uiColor: theme.secondaryText))
+                        .lineLimit(1)
+                }
+
+                // Переключатель тем с живым предпросмотром.
+                HStack {
+                    Button { cycleTheme(-1) } label: {
+                        Image(systemName: "chevron.left").font(.title3.weight(.medium)).frame(width: 44, height: 44)
+                    }
+                    Spacer()
+                    Text(theme.name)
+                        .font(.headline)
+                        .contentTransition(.opacity)
+                    Spacer()
+                    Button { cycleTheme(1) } label: {
+                        Image(systemName: "chevron.right").font(.title3.weight(.medium)).frame(width: 44, height: 44)
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .glassEffect(.regular.interactive(), in: .capsule)
+
+                GlassEffectContainer(spacing: 12) {
+                    HStack(spacing: 12) {
+                        Button { showCustomColors = true } label: {
+                            Label("Свои цвета", systemImage: "paintpalette")
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                        }
+                        .buttonStyle(.glass)
+                        Button { applyTheme() } label: {
+                            Text("Применить").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
+                        }
+                        .buttonStyle(.glassProminent)
+                    }
+                    .controlSize(.large)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 560)
+        }
+        .foregroundStyle(Color(uiColor: theme.text))
+    }
+
+    private func setMenu(_ visible: Bool) {
+        if !visible { previewThemeID = nil }
+        withAnimation(.easeInOut(duration: 0.22)) {
+            menuVisible = visible
+            if visible { card = nil }
+        }
+    }
+
+    private func cycleTheme(_ step: Int) {
+        let cycle = themeCycle
+        let current = cycle.firstIndex(of: previewThemeID ?? themeID) ?? 0
+        let next = (current + step + cycle.count) % cycle.count
+        withAnimation(.easeInOut(duration: 0.25)) { previewThemeID = cycle[next] }
+    }
+
+    private func applyTheme() {
+        if let previewThemeID {
+            if isDark { nightThemeID = previewThemeID } else { dayThemeID = previewThemeID }
+        }
+        setMenu(false)
+    }
+
+    // MARK: Пузырь перевода
 
     private var popoverLayer: some View {
         GeometryReader { geo in
@@ -182,63 +327,7 @@ struct ReaderView: View {
         .animation(.snappy(duration: 0.22), value: card?.id)
     }
 
-    // MARK: Bottom
-
-    private var menuButton: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = true }
-        } label: {
-            Image(systemName: "book.pages")
-                .font(.body.weight(.medium))
-                .frame(width: 26, height: 26)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .opacity(0.75)
-        .padding(.bottom, 4)
-        .accessibilityLabel("Меню чтения")
-    }
-
-    private func bottomBar(content: BookContent) -> some View {
-        let count = content.chapters.count
-        return GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                Button { goToChapter(chapterIndex - 1) } label: {
-                    Image(systemName: "chevron.left").frame(width: 22, height: 22)
-                }
-                .buttonBorderShape(.circle)
-                .disabled(chapterIndex == 0)
-                .accessibilityLabel("Предыдущая глава")
-
-                Button { showChapters = true } label: {
-                    VStack(spacing: 2) {
-                        Text(content.chapters[chapterIndex].title)
-                            .font(.footnote.weight(.semibold))
-                            .lineLimit(1)
-                        Text("Глава \(chapterIndex + 1) из \(count) · \(Int(book.progress * 100))%")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-
-                Button { goToChapter(chapterIndex + 1) } label: {
-                    Image(systemName: "chevron.right").frame(width: 22, height: 22)
-                }
-                .buttonBorderShape(.circle)
-                .disabled(chapterIndex >= count - 1)
-                .accessibilityLabel("Следующая глава")
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        .frame(maxWidth: 640)
-    }
-
-    // MARK: Actions
+    // MARK: Действия
 
     private func load() async {
         book.lastOpenedAt = .now
@@ -259,11 +348,12 @@ struct ReaderView: View {
         }
     }
 
-    private func goToChapter(_ index: Int) {
+    private func goToChapter(_ index: Int, atEnd: Bool) {
         guard let content, content.chapters.indices.contains(index) else { return }
         card = nil
-        book.chapterProgress = 0
+        book.chapterProgress = atEnd ? 1 : 0
         book.currentChapter = index
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
     }
 
     private func showWord(_ info: WordTapInfo) {

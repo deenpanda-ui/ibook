@@ -20,7 +20,8 @@ struct GestureHintView: View {
         Item(icon: "hand.tap", badge: nil, title: "Одно касание", subtitle: "Перевод предложения"),
         Item(icon: "hand.tap", badge: "2", title: "Двойное касание", subtitle: "Перевод слова"),
         Item(icon: "hand.point.up.left", badge: nil, title: "Долгое нажатие", subtitle: "Выделить текст и перевести"),
-        Item(icon: "arrow.up.and.down", badge: nil, title: "Прокрутка вверх или кнопка внизу", subtitle: "Открыть меню чтения")
+        Item(icon: "arrow.left.and.right", badge: nil, title: "Свайп вбок", subtitle: "Перелистнуть страницу"),
+        Item(icon: "arrow.down", badge: nil, title: "Свайп сверху вниз", subtitle: "Открыть меню чтения")
     ]
 
     var body: some View {

@@ -65,6 +65,7 @@ struct TranslationPopover: View {
     var onBreakdown: (_ translation: String?) -> Void
 
     @Environment(TranslationService.self) private var translator
+    @AppStorage(ReaderPrefs.translationScale) private var scale = ReaderPrefs.Defaults.translationScale
     @State private var translation: String?
     @State private var lemmaTranslation: String?
     @State private var errorText: String?
@@ -82,8 +83,8 @@ struct TranslationPopover: View {
             .padding(.top, 14 + (arrowOnTop ? CalloutShape.arrowSize.height : 0))
             .padding(.bottom, 14 + (arrowOnTop ? 0 : CalloutShape.arrowSize.height))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular.tint(tint.opacity(0.92)), in: CalloutShape(arrowX: arrowX, arrowOnTop: arrowOnTop))
-            .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+            .background(CalloutShape(arrowX: arrowX, arrowOnTop: arrowOnTop).fill(tint))
+            .shadow(color: .black.opacity(0.22), radius: 16, y: 6)
             .task(id: card.id) { await load() }
             .sensoryFeedback(.success, trigger: copied)
     }
@@ -100,8 +101,8 @@ struct TranslationPopover: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(card.text)
-                        .font(.system(.title3, design: .serif, weight: .bold))
-                    translationText(font: .title3.weight(.medium))
+                        .font(.system(size: 21 * scale, weight: .bold))
+                    translationText(font: .system(size: 20 * scale, weight: .medium))
                 }
                 Spacer(minLength: 6)
                 actionCapsule(learnFirst: false)
@@ -139,7 +140,7 @@ struct TranslationPopover: View {
         let pos = card.partOfSpeech.map { " · \($0)" } ?? ""
         let meaning = (card.lemma != nil && card.lemma != card.text.lowercased()) ? lemmaTranslation : translation
         return Text("\(Text(base).bold())\(Text(pos).foregroundStyle(.white.opacity(0.72)))\(meaning.map { " — \($0)" } ?? "")")
-            .font(.subheadline)
+            .font(.system(size: 15 * scale))
     }
 
     private var examplesView: some View {
@@ -171,7 +172,7 @@ struct TranslationPopover: View {
     private var sentenceContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             CappedScrollView(maxHeight: 180) {
-                translationText(font: .body.weight(.medium))
+                translationText(font: .system(size: 17 * scale, weight: .medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {

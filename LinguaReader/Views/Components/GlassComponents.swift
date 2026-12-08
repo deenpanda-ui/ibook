@@ -1,34 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Мягкий фон-градиент, на котором красиво играет Liquid Glass.
+/// Спокойный серый фон экранов (как в палитре Montara).
 struct AmbientBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        MeshGradient(
-            width: 3, height: 3,
-            points: [
-                SIMD2<Float>(0, 0), SIMD2<Float>(0.5, 0), SIMD2<Float>(1, 0),
-                SIMD2<Float>(0, 0.5), SIMD2<Float>(0.6, 0.45), SIMD2<Float>(1, 0.5),
-                SIMD2<Float>(0, 1), SIMD2<Float>(0.5, 1), SIMD2<Float>(1, 1)
-            ],
-            colors: colorScheme == .dark ? Self.dark : Self.light
-        )
-        .ignoresSafeArea()
+        Color(uiColor: colorScheme == .dark ? Palette.screenDark : Palette.screenLight)
+            .ignoresSafeArea()
     }
-
-    private static let light: [Color] = [
-        Color(red: 0.93, green: 0.92, blue: 1.00), Color(red: 0.98, green: 0.94, blue: 0.90), Color(red: 0.90, green: 0.95, blue: 1.00),
-        Color(red: 0.97, green: 0.95, blue: 0.99), Color(red: 1.00, green: 0.98, blue: 0.96), Color(red: 0.92, green: 0.97, blue: 0.95),
-        Color(red: 0.99, green: 0.93, blue: 0.92), Color(red: 0.94, green: 0.95, blue: 1.00), Color(red: 0.96, green: 0.92, blue: 0.99)
-    ]
-
-    private static let dark: [Color] = [
-        Color(red: 0.10, green: 0.09, blue: 0.20), Color(red: 0.07, green: 0.07, blue: 0.12), Color(red: 0.05, green: 0.12, blue: 0.18),
-        Color(red: 0.08, green: 0.08, blue: 0.14), Color(red: 0.06, green: 0.06, blue: 0.09), Color(red: 0.05, green: 0.11, blue: 0.11),
-        Color(red: 0.16, green: 0.08, blue: 0.14), Color(red: 0.07, green: 0.07, blue: 0.13), Color(red: 0.10, green: 0.07, blue: 0.18)
-    ]
 }
 
 /// Плитка статистики на стекле.

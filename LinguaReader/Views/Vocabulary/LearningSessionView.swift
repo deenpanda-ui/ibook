@@ -137,13 +137,13 @@ struct LearningSessionView: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.glass)
-                    .tint(.blue)
+                    .buttonStyle(.glassProminent)
+                    .tint(Palette.skipBlue)
                     Button { startLearning(word) } label: {
                         Text("Начать учить").frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.glassProminent)
-                    .tint(.green)
+                    .tint(Palette.learnGreen)
                 }
                 .font(.headline)
                 .controlSize(.large)
