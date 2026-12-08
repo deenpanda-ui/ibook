@@ -47,27 +47,77 @@ enum TextTools {
         return NSRange(location: start, length: end - start + 1)
     }
 
+    /// Сокращения, после которых точка не означает конец предложения.
+    private static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "mx", "dr", "st", "prof", "sr", "jr", "rev", "hon", "capt", "col", "gen",
+        "lt", "sgt", "maj", "cpl", "gov", "sen", "rep", "pres", "fr", "mt", "ft", "ave", "rd", "blvd",
+        "vs", "etc", "eg", "ie", "cf", "al", "approx", "dept", "est", "inc", "ltd", "co", "corp", "no",
+        "nos", "vol", "vols", "pp", "p", "ch", "fig", "jan", "feb", "mar", "apr", "jun", "jul", "aug",
+        "sep", "sept", "oct", "nov", "dec", "mon", "tue", "wed", "thu", "fri", "sat", "sun", "am", "pm",
+        "us", "uk", "op", "ed", "esq", "messrs", "mme", "mlle"
+    ]
+
+    /// Заканчивается ли фрагмент сокращением вроде «Mr.», «e.g.», «J.».
+    private static func endsWithAbbreviation(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix(".") else { return false }
+        let withoutDot = trimmed.dropLast()
+        guard let lastWord = withoutDot.split(whereSeparator: { $0.isWhitespace || $0 == "(" || $0 == "\"" || $0 == "“" }).last else {
+            return false
+        }
+        let word = String(lastWord)
+        // Инициал: «J.» или «J.R.R.»
+        let letters = word.replacingOccurrences(of: ".", with: "")
+        if letters != "I", letters != "A", letters.count <= 3, letters.allSatisfy(\.isUppercase), letters.allSatisfy(\.isLetter),
+           word.count == letters.count * 2 - 1 || letters.count == 1 {
+            return true
+        }
+        return abbreviations.contains(letters.lowercased())
+    }
+
+    /// Предложения абзаца с учётом сокращений (Mr., Mrs., Dr., e.g. …).
+    static func sentenceRanges(in paragraph: String) -> [NSRange] {
+        guard !paragraph.isEmpty else { return [] }
+        let ns = paragraph as NSString
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = paragraph
+        tokenizer.setLanguage(.english)
+        var raw: [NSRange] = []
+        tokenizer.enumerateTokens(in: paragraph.startIndex..<paragraph.endIndex) { range, _ in
+            raw.append(NSRange(range, in: paragraph))
+            return true
+        }
+        var merged: [NSRange] = []
+        for range in raw {
+            if let last = merged.last, endsWithAbbreviation(ns.substring(with: last)) {
+                // Следующая часть начинается с заглавной после «Mr.» — это всё ещё то же предложение.
+                merged[merged.count - 1] = NSUnionRange(last, range)
+            } else {
+                merged.append(range)
+            }
+        }
+        // Обрезаем пробелы по краям.
+        let spaces = CharacterSet.whitespacesAndNewlines
+        return merged.compactMap { range in
+            var start = range.location
+            var end = NSMaxRange(range)
+            while start < end, let c = Unicode.Scalar(ns.character(at: start)), spaces.contains(c) { start += 1 }
+            while end > start, let c = Unicode.Scalar(ns.character(at: end - 1)), spaces.contains(c) { end -= 1 }
+            return end > start ? NSRange(location: start, length: end - start) : nil
+        }
+    }
+
     /// Диапазон предложения (без пробелов по краям), содержащего символ index.
     static func sentenceRange(containing index: Int, in text: NSString) -> NSRange? {
         guard index >= 0, index < text.length else { return nil }
         let paragraphRange = text.paragraphRange(for: NSRange(location: index, length: 0))
         let paragraph = text.substring(with: paragraphRange)
-        let ns = paragraph as NSString
         let local = index - paragraphRange.location
-        guard local >= 0, local < ns.length,
-              let range = Range(NSRange(location: local, length: 1), in: paragraph) else { return nil }
-
-        let tokenizer = NLTokenizer(unit: .sentence)
-        tokenizer.string = paragraph
-        let sentence = NSRange(tokenizer.tokenRange(for: range), in: paragraph)
-
-        var start = sentence.location
-        var end = NSMaxRange(sentence)
-        let spaces = CharacterSet.whitespacesAndNewlines
-        while start < end, let s = Unicode.Scalar(ns.character(at: start)), spaces.contains(s) { start += 1 }
-        while end > start, let s = Unicode.Scalar(ns.character(at: end - 1)), spaces.contains(s) { end -= 1 }
-        guard end > start else { return nil }
-        return NSRange(location: paragraphRange.location + start, length: end - start)
+        let ranges = sentenceRanges(in: paragraph)
+        // Символ может попасть в пробел между предложениями — берём ближайшее следующее.
+        guard let sentence = ranges.first(where: { NSLocationInRange(local, $0) })
+                ?? ranges.first(where: { $0.location > local }) ?? ranges.last else { return nil }
+        return NSRange(location: paragraphRange.location + sentence.location, length: sentence.length)
     }
 
     /// Предложение вокруг диапазона внутри абзаца и позиция слова внутри этого предложения.
@@ -152,22 +202,20 @@ enum TextTools {
     static func examples(of word: String, in content: BookContent, excluding current: String, limit: Int = 5) -> [String] {
         let pattern = "\\b" + NSRegularExpression.escapedPattern(for: word) + "\\b"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
-        let tokenizer = NLTokenizer(unit: .sentence)
         var result: [String] = []
         for chapter in content.chapters {
             for block in chapter.blocks where block.kind == .paragraph || block.kind == .poem || block.kind == .epigraph {
                 let text = block.text
                 guard regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil else { continue }
-                tokenizer.string = text
-                tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
-                    let sentence = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
+                let ns = text as NSString
+                for range in sentenceRanges(in: text) {
+                    let sentence = ns.substring(with: range)
                     if sentence != current, !result.contains(sentence),
                        regex.firstMatch(in: sentence, range: NSRange(sentence.startIndex..., in: sentence)) != nil {
                         result.append(sentence)
+                        if result.count >= limit { return result }
                     }
-                    return result.count < limit
                 }
-                if result.count >= limit { return result }
             }
         }
         return result
