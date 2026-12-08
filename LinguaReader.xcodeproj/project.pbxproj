@@ -117,6 +117,7 @@
 				4C1A000000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 				4C1A000000000000000000A2 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 				4C1A000000000000000000A3 /* XCRemoteSwiftPackageReference "swift-transformers" */,
+				4C1A000000000000000000A4 /* XCRemoteSwiftPackageReference "mlx-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 4C1A00000000000000000005 /* Products */;
@@ -296,8 +297,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm";
 			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 3.33.0;
+				kind = exactVersion;
+				version = 3.31.4;
 			};
 		};
 		4C1A000000000000000000A2 /* XCRemoteSwiftPackageReference "swift-huggingface" */ = {
@@ -314,6 +315,14 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 1.3.0;
+			};
+		};
+		4C1A000000000000000000A4 /* XCRemoteSwiftPackageReference "mlx-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 0.31.4;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
