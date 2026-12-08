@@ -1351,7 +1351,16 @@ final class ImageViewerController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor.black.withAlphaComponent(0.96)
+        // фон — размытая и затемнённая страница книги, а не сплошная чернота
+        view.backgroundColor = .clear
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        blur.frame = view.bounds
+        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(blur)
+        let dim = UIView(frame: view.bounds)
+        dim.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(dim)
         scroll.delegate = self
         scroll.minimumZoomScale = 1
         scroll.maximumZoomScale = 6
@@ -1362,6 +1371,9 @@ final class ImageViewerController: UIViewController, UIScrollViewDelegate {
         imageView.image = image
         imageView.contentMode = .scaleAspectFit
         imageView.isUserInteractionEnabled = true
+        imageView.layer.shadowColor = UIColor.black.cgColor
+        imageView.layer.shadowOpacity = 0.4
+        imageView.layer.shadowRadius = 18
         scroll.addSubview(imageView)
 
         let double = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
@@ -1387,7 +1399,7 @@ final class ImageViewerController: UIViewController, UIScrollViewDelegate {
         super.viewDidLayoutSubviews()
         scroll.frame = view.bounds
         if scroll.zoomScale == 1 {
-            imageView.frame = scroll.bounds
+            imageView.frame = scroll.bounds.insetBy(dx: 16, dy: 60)   // поля — видно размытую книгу вокруг
             scroll.contentSize = scroll.bounds.size
         }
         let safe = view.safeAreaInsets
