@@ -324,7 +324,19 @@ enum Typesetter {
                     att.image = img
                     att.bounds = CGRect(x: 0, y: 0, width: floor(img.size.width * k), height: floor(img.size.height * k))
                     let a = NSMutableAttributedString(attachment: att)
-                    a.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: a.length))
+                    // у строки с картинкой — обычная высота: «плотный» межстрочный интервал
+                    // сжимал её, и картинка наезжала на строку текста над ней
+                    let imgPara = (para.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+                    imgPara.lineHeightMultiple = 0
+                    imgPara.lineSpacing = 0
+                    imgPara.minimumLineHeight = 0
+                    imgPara.maximumLineHeight = 0
+                    imgPara.alignment = .center
+                    imgPara.firstLineHeadIndent = 0
+                    imgPara.headIndent = 0
+                    imgPara.paragraphSpacingBefore = max(imgPara.paragraphSpacingBefore, s.fontSize * 0.6)
+                    imgPara.paragraphSpacing = max(imgPara.paragraphSpacing, s.fontSize * 0.6)
+                    a.addAttribute(.paragraphStyle, value: imgPara, range: NSRange(location: 0, length: a.length))
                     out.append(a)
                 } else {
                     out.append(NSAttributedString(string: " ", attributes: [.font: font(size: size, bold: false, italic: false), .paragraphStyle: para]))
