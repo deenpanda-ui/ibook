@@ -1,6 +1,8 @@
 import UIKit
 import SwiftUI
 import CoreMotion
+import AVFoundation
+import MediaPlayer
 
 // MARK: - Одна страница
 
@@ -244,6 +246,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        applyVolumeKeys()
         timer.start()
         applyOrientation()
         Diagnostics.log("книга открыта: \(book.title)")
@@ -252,6 +255,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     }
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        volumePager.stop()
         timer.stop(progress: book.progress)
         savePosition()
         OrientationLock.set(.portrait, from: view.window)   // библиотека — всегда вертикально
@@ -269,10 +273,11 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         } else { mask = .allButUpsideDown }
         OrientationLock.set(mask, from: view.window)
     }
-    @objc private func appBackground() { timer.pause(progress: book.progress); savePosition() }
+    @objc private func appBackground() { volumePager.stop(); timer.pause(progress: book.progress); savePosition() }
     @objc private func appForeground() {
         timer.resume()
         resetTurning()          // после сворачивания анимация могла оборваться без сигнала
+        applyVolumeKeys()
         userCurling = false
     }
 
@@ -630,6 +635,25 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         current = (vc.chapter, vc.page)
         pageChanged()
     }
+    // MARK: листание кнопками громкости
+    private lazy var volumePager = VolumeButtonPager(host: view) { [weak self] up in
+        self?.volumeTurn(forward: !up)          // вниз — вперёд, вверх — назад
+    }
+    private func applyVolumeKeys() {
+        if settings.volumeKeys, view.window != nil { volumePager.start() } else { volumePager.stop() }
+    }
+    private func volumeTurn(forward: Bool) {
+        guard presentedViewController == nil, !userCurling else { return }
+        timer.activity(pageTurn: false)
+        clearSelection()
+        let now = Date()
+        let rapid = now.timeIntervalSince(lastSideTap) < 0.45
+        lastSideTap = now
+        if turning && now.timeIntervalSince(turnStarted) > 1.5 { resetTurning() }
+        if turning { pendingTurns = max(-10, min(10, pendingTurns + (forward ? 1 : -1))); return }
+        turn(forward: forward, fast: rapid)
+    }
+
     private func resetTurning() {
         turning = false
         pendingTurns = 0
@@ -822,6 +846,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
             if needsLayout { self.relayout(goTo: self.current.chapter, offset: off) }
             self.applyOrientation()
             self.applyTapZones()
+            self.applyVolumeKeys()
         })
         if let sheet = host.sheetPresentationController {
             // невысокая панель, страница сверху не затемняется — изменения видны сразу
@@ -1197,5 +1222,78 @@ final class BrightnessSlider: UIControl {
     }
     @objc private func tap(_ g: UITapGestureRecognizer) {
         onDragging(true); set(from: g.location(in: self)); onDragging(false)
+    }
+}
+
+
+// MARK: - Кнопки громкости как перелистывание
+// Нажатие меняет системную громкость — ловим это и сразу возвращаем громкость назад.
+// Системный индикатор громкости прячется скрытым MPVolumeView.
+
+final class VolumeButtonPager: NSObject {
+    private weak var host: UIView?
+    private let onPress: (_ up: Bool) -> Void
+    private var volumeView: MPVolumeView?
+    private var observation: NSKeyValueObservation?
+    private var base: Float = 0.5
+    private var original: Float?
+    private var resetting = false
+    private(set) var running = false
+
+    init(host: UIView, onPress: @escaping (_ up: Bool) -> Void) {
+        self.host = host
+        self.onPress = onPress
+    }
+
+    private var slider: UISlider? { volumeView?.subviews.compactMap { $0 as? UISlider }.first }
+
+    func start() {
+        guard !running, let host else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.ambient, options: [.mixWithOthers])
+        try? session.setActive(true)
+        let v = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 10, height: 10))
+        v.alpha = 0.01
+        v.isUserInteractionEnabled = false
+        host.addSubview(v)
+        volumeView = v
+        let current = session.outputVolume
+        original = current
+        // на краях (0 или 100%) одно из направлений не поймать — чуть отодвигаем от края
+        base = min(0.9375, max(0.0625, current))
+        if abs(base - current) > 0.001 { setVolume(base) }
+        observation = session.observe(\.outputVolume, options: [.new, .old]) { [weak self] _, change in
+            guard let self, let new = change.newValue else { return }
+            DispatchQueue.main.async { self.volumeChanged(new) }
+        }
+        running = true
+        Diagnostics.log("громкость: листание включено")
+    }
+
+    func stop() {
+        guard running else { return }
+        observation?.invalidate()
+        observation = nil
+        if let o = original, abs(o - base) > 0.001 { setVolume(o) }   // вернуть громкость как была
+        let v = volumeView
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { v?.removeFromSuperview() }
+        volumeView = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        running = false
+    }
+
+    private func volumeChanged(_ new: Float) {
+        guard running else { return }
+        if resetting || abs(new - base) < 0.001 { return }
+        onPress(new > base)
+        setVolume(base)
+    }
+
+    private func setVolume(_ value: Float) {
+        resetting = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.slider?.value = value
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self?.resetting = false }
+        }
     }
 }
