@@ -643,7 +643,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         if settings.volumeKeys, view.window != nil { volumePager.start() } else { volumePager.stop() }
     }
     private func volumeTurn(forward: Bool) {
-        guard presentedViewController == nil, !userCurling else { return }
+        guard !userCurling else { return }
         timer.activity(pageTurn: false)
         clearSelection()
         let now = Date()
@@ -1250,12 +1250,21 @@ final class VolumeButtonPager: NSObject {
     func start() {
         guard !running, let host else { return }
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.ambient, options: [.mixWithOthers])
-        try? session.setActive(true)
-        let v = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 10, height: 10))
+        // .playback (вместе с другим звуком): тогда кнопки управляют громкостью медиа, а не звонка,
+        // и изменение громкости до нас доходит. С .ambient при тишине кнопки меняли звонок — и ничего не происходило
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+        } catch {
+            Diagnostics.log("громкость: не удалось включить аудиосессию: \(error.localizedDescription)")
+        }
+        // скрытый регулятор громкости: пока он на экране, системный значок громкости не всплывает.
+        // Он должен быть внутри окна (за его пределами iOS его не учитывает) — крошечный и почти прозрачный
+        let v = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         v.alpha = 0.01
+        v.clipsToBounds = true
         v.isUserInteractionEnabled = false
-        host.addSubview(v)
+        (host.window ?? host).addSubview(v)
         volumeView = v
         let current = session.outputVolume
         original = current
@@ -1267,7 +1276,7 @@ final class VolumeButtonPager: NSObject {
             DispatchQueue.main.async { self.volumeChanged(new) }
         }
         running = true
-        Diagnostics.log("громкость: листание включено")
+        Diagnostics.log(String(format: "громкость: листание включено (громкость %.2f)", current))
     }
 
     func stop() {
@@ -1285,6 +1294,7 @@ final class VolumeButtonPager: NSObject {
     private func volumeChanged(_ new: Float) {
         guard running else { return }
         if resetting || abs(new - base) < 0.001 { return }
+        Diagnostics.log(new > base ? "громкость: кнопка вверх" : "громкость: кнопка вниз")
         onPress(new > base)
         setVolume(base)
     }
