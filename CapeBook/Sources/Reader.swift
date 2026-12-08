@@ -83,6 +83,20 @@ final class PageViewController: UIViewController {
 
     func setNumber(_ s: String) { numberLabel.text = s }
 
+    /// Картинка из книги под точкой касания (точка — в координатах view страницы)
+    func image(at point: CGPoint) -> UIImage? {
+        let p = CGPoint(x: point.x - textView.frame.minX, y: point.y - textView.frame.minY)
+        let lm = textView.layoutManager, tc = textView.textContainer
+        guard lm.numberOfGlyphs > 0 else { return nil }
+        let g = lm.glyphIndex(for: p, in: tc)
+        let ci = lm.characterIndexForGlyph(at: g)
+        guard ci < pageStorage.length,
+              let att = pageStorage.attribute(.attachment, at: ci, effectiveRange: nil) as? NSTextAttachment,
+              let img = att.image else { return nil }
+        let rect = lm.boundingRect(forGlyphRange: NSRange(location: g, length: 1), in: tc).insetBy(dx: -8, dy: -8)
+        return rect.contains(p) ? img : nil
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // двойной тап по тексту не выделяет слово (выделение — долгим нажатием)
@@ -575,6 +589,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     @objc private func sideTapped(_ g: UITapGestureRecognizer) {
         // долгое нажатие (например, чтобы выделить текст) — не перелистывание
         guard Date().timeIntervalSince(sideTouchStart) < 0.5 else { return }
+        if openImage(at: g) { return }
         if hasSelection && !selectionMadeBy(touchStart: sideTouchStart) {     // тап при выделении — снять его
             Diagnostics.log("тап: снято выделение, страница не листается")
             clearSelection(); return
@@ -635,6 +650,18 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         current = (vc.chapter, vc.page)
         pageChanged()
     }
+    // MARK: картинки — по нажатию открываются на весь экран с увеличением
+    private func openImage(at g: UIGestureRecognizer) -> Bool {
+        guard !hasSelection, let page = pageVC.viewControllers?.first as? PageViewController,
+              let img = page.image(at: g.location(in: page.view)) else { return false }
+        setChrome(hidden: true)
+        let vc = ImageViewerController(image: img)
+        vc.modalPresentationStyle = .overFullScreen
+        vc.modalTransitionStyle = .crossDissolve
+        present(vc, animated: true)
+        return true
+    }
+
     // MARK: листание кнопками громкости
     private lazy var volumePager = VolumeButtonPager(host: view) { [weak self] up in
         self?.volumeTurn(forward: !up)          // вниз — вперёд, вверх — назад
@@ -674,6 +701,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     }
     @objc private func centerTap(_ g: UITapGestureRecognizer) {
         guard Date().timeIntervalSince(centerTouchStart) < 0.5 else { return }   // долгое нажатие — это выделение
+        if openImage(at: g) { return }
         if hasSelection && !selectionMadeBy(touchStart: centerTouchStart) { clearSelection(); return }
         clearSelection()
         setChrome(hidden: !chromeHidden)
@@ -1306,4 +1334,76 @@ final class VolumeButtonPager: NSObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self?.resetting = false }
         }
     }
+}
+
+
+// MARK: - Просмотр картинки: щипок и двойной тап — увеличить, тап или свайп вниз — закрыть
+
+final class ImageViewerController: UIViewController, UIScrollViewDelegate {
+    private let image: UIImage
+    private let scroll = UIScrollView()
+    private let imageView = UIImageView()
+    private let closeButton = UIButton(configuration: .clearGlass())
+
+    init(image: UIImage) { self.image = image; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError() }
+    override var prefersStatusBarHidden: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor.black.withAlphaComponent(0.96)
+        scroll.delegate = self
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 6
+        scroll.showsVerticalScrollIndicator = false
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        view.addSubview(scroll)
+        imageView.image = image
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = true
+        scroll.addSubview(imageView)
+
+        let double = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
+        double.numberOfTapsRequired = 2
+        scroll.addGestureRecognizer(double)
+        let single = UITapGestureRecognizer(target: self, action: #selector(close))
+        single.require(toFail: double)
+        scroll.addGestureRecognizer(single)
+        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(close))
+        swipe.direction = .down
+        scroll.addGestureRecognizer(swipe)
+
+        var cfg = UIButton.Configuration.clearGlass()
+        cfg.image = UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        cfg.baseForegroundColor = .white
+        cfg.cornerStyle = .capsule
+        closeButton.configuration = cfg
+        closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
+        view.addSubview(closeButton)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        scroll.frame = view.bounds
+        if scroll.zoomScale == 1 {
+            imageView.frame = scroll.bounds
+            scroll.contentSize = scroll.bounds.size
+        }
+        let safe = view.safeAreaInsets
+        closeButton.frame = CGRect(x: view.bounds.width - 18 - 44, y: max(safe.top, 20), width: 44, height: 44)
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+    @objc private func doubleTap(_ g: UITapGestureRecognizer) {
+        if scroll.zoomScale > 1.01 {
+            scroll.setZoomScale(1, animated: true)
+        } else {
+            let p = g.location(in: imageView)
+            let w = scroll.bounds.width / 3, h = scroll.bounds.height / 3
+            scroll.zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
+        }
+    }
+    @objc private func close() { dismiss(animated: true) }
 }
