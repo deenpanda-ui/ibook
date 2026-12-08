@@ -6,12 +6,14 @@ import Translation
 struct LinguaReaderApp: App {
     @State private var translator = TranslationService()
     @State private var router = AppRouter()
+    @State private var ai = AIService()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(translator)
                 .environment(router)
+                .environment(ai)
         }
         .modelContainer(for: [Book.self, VocabWord.self, FavoriteItem.self])
     }

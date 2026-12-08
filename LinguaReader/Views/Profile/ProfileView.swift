@@ -14,10 +14,21 @@ struct ProfileView: View {
     @State private var showReaderSettings = false
     @State private var showGestures = false
     @State private var bugReport: BugReportRequest?
+    @Environment(AIService.self) private var ai
 
     private var finishedBooks: Int { books.filter { $0.progress >= 0.98 }.count }
     private var learnedCount: Int { words.filter { $0.status == .learned }.count }
     private var reviewsCount: Int { words.reduce(0) { $0 + $1.reviewCount } }
+
+    private var aiStatus: String {
+        switch ai.state {
+        case .notDownloaded: ai.wasDownloaded ? "скачана" : "не скачана"
+        case .downloading(let f): "\(Int(f * 100))%"
+        case .loading: "загрузка…"
+        case .ready: "готова"
+        case .failed: "ошибка"
+        }
+    }
 
     private var appVersion: String {
         let info = Bundle.main.infoDictionary
@@ -70,6 +81,34 @@ struct ProfileView: View {
                     Toggle(isOn: Binding(get: { !gestureHintSeen }, set: { gestureHintSeen = !$0 })) {
                         Label("Подсказка при открытии книги", systemImage: "lightbulb")
                     }
+                }
+
+                Section {
+                    HStack {
+                        Label("Модель \(AIService.modelName)", systemImage: "sparkles")
+                        Spacer()
+                        Text(aiStatus).foregroundStyle(.secondary)
+                    }
+                    if case .downloading(let fraction) = ai.state {
+                        ProgressView(value: fraction)
+                    }
+                    if !ai.isReady {
+                        Button {
+                            ai.prepare()
+                        } label: {
+                            Label(ai.wasDownloaded ? "Загрузить модель" : "Скачать модель (\(AIService.sizeText))",
+                                  systemImage: "arrow.down.circle")
+                        }
+                        .disabled(ai.state == .loading || { if case .downloading = ai.state { return true }; return false }())
+                    } else {
+                        Button { ai.unload() } label: {
+                            Label("Выгрузить из памяти", systemImage: "memorychip")
+                        }
+                    }
+                } header: {
+                    Text("Умный перевод (ИИ)")
+                } footer: {
+                    Text("Кнопка «Объяснить» в пузыре перевода: перевод по контексту, другие значения, грамматика, идиомы. Работает на iPhone без интернета. Нужен iPhone 15 Pro или новее.")
                 }
 
                 Section("Обучение") {

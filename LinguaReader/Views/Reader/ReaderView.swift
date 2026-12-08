@@ -39,6 +39,7 @@ struct ReaderView: View {
     @State private var toast: Toast?
     @State private var dictionaryTerm: DictionaryTerm?
     @State private var breakdown: BreakdownRequest?
+    @State private var aiRequest: AIRequest?
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -157,6 +158,9 @@ struct ReaderView: View {
         }
         .sheet(item: $breakdown) { request in
             SentenceBreakdownView(request: request)
+        }
+        .sheet(item: $aiRequest) { request in
+            AIExplainView(request: request)
         }
         .sensoryFeedback(.success, trigger: toast?.id)
         .task { await load() }
@@ -289,7 +293,12 @@ struct ReaderView: View {
                 let anchor = card.anchor.offsetBy(dx: -frame.minX, dy: -frame.minY)
                 let width = min(geo.size.width - 24, 520)
                 let x = min(max(anchor.midX - width / 2, 12), geo.size.width - width - 12)
-                let below = anchor.maxY < geo.size.height * 0.55
+                // Свободное место под и над предложением (с учётом выреза и нижнего края).
+                let spaceBelow = geo.size.height - anchor.maxY - 34
+                let spaceAbove = anchor.minY - 54
+                let needed: CGFloat = card.kind == .word ? 190 : 150
+                let below = spaceBelow >= needed || (spaceAbove < needed && spaceBelow >= spaceAbove)
+                let space = max(below ? spaceBelow : spaceAbove, 110)
                 let popover = TranslationPopover(
                     card: card,
                     tint: Color(uiColor: theme.popover),
@@ -306,9 +315,16 @@ struct ReaderView: View {
                     onExplain: { dictionaryTerm = DictionaryTerm(term: card.lemma ?? card.text) },
                     onBreakdown: { translation in
                         breakdown = BreakdownRequest(sentence: card.text, translation: translation, bookTitle: book.title)
-                    }
+                    },
+                    onAI: {
+                        aiRequest = AIRequest(kind: card.kind == .word ? .word : .sentence, text: card.text,
+                                              context: card.context, lemma: card.lemma,
+                                              partOfSpeech: card.partOfSpeech, bookTitle: book.title)
+                    },
+                    maxTextHeight: max(44, min(240, space - 96))
                 )
                 .frame(width: width)
+                .frame(maxHeight: space, alignment: below ? .top : .bottom)
                 .id(card.id)
 
                 if below {
@@ -317,7 +333,7 @@ struct ReaderView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 } else {
                     popover
-                        .frame(height: max(anchor.minY - 2, 140), alignment: .bottom)
+                        .frame(height: max(anchor.minY - 2, space), alignment: .bottom)
                         .offset(x: x)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
                 }

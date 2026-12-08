@@ -551,8 +551,10 @@ final class PagedTextView: UIView, UIScrollViewDelegate {
         return rects
     }
 
+    /// Место на экране — только по видимой странице (предложение может продолжаться на следующей).
     func screenRect(_ rects: [CGRect]) -> CGRect {
-        let union = rects.reduce(CGRect.null) { $0.union($1) }
+        let visible = rects.filter { $0.intersects(scrollView.bounds) }
+        let union = (visible.isEmpty ? rects : visible).reduce(CGRect.null) { $0.union($1) }
         return union.isNull ? .zero : scrollView.convert(union, to: nil)
     }
 }

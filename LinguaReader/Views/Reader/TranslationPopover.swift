@@ -63,6 +63,9 @@ struct TranslationPopover: View {
     var onToggleFavorite: (_ translation: String) -> Void
     var onExplain: () -> Void
     var onBreakdown: (_ translation: String?) -> Void
+    var onAI: () -> Void
+    /// Сколько места по высоте можно занять тексту перевода (чтобы не закрыть предложение).
+    var maxTextHeight: CGFloat = 180
 
     @Environment(TranslationService.self) private var translator
     @AppStorage(ReaderPrefs.translationScale) private var scale = ReaderPrefs.Defaults.translationScale
@@ -114,12 +117,16 @@ struct TranslationPopover: View {
             }
 
             HStack(spacing: 8) {
+                chip("Объяснить", systemImage: "sparkles", action: onAI)
                 chip("Примеры", systemImage: showExamples ? "chevron.down" : "chevron.right", trailingIcon: true) {
                     if exampleList.isEmpty { exampleList = examples(card.text) }
                     withAnimation(.snappy) { showExamples.toggle() }
                 }
-                chip("Пояснение", systemImage: "chevron.right", trailingIcon: true, action: onExplain)
                 Spacer(minLength: 0)
+                Button(action: onExplain) {
+                    Image(systemName: "character.book.closed").font(.footnote)
+                }
+                .accessibilityLabel("Толковый словарь")
                 Button {
                     UIPasteboard.general.string = [card.text, translation].compactMap { $0 }.joined(separator: " — ")
                     copied.toggle()
@@ -171,11 +178,12 @@ struct TranslationPopover: View {
 
     private var sentenceContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            CappedScrollView(maxHeight: 180) {
+            CappedScrollView(maxHeight: maxTextHeight) {
                 translationText(font: .system(size: 17 * scale, weight: .medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
+                chip("Объяснить", systemImage: "sparkles", action: onAI)
                 Spacer(minLength: 0)
                 chip("Разобрать", systemImage: "square.grid.2x2") { onBreakdown(translation) }
                 actionCapsule(learnFirst: true)
