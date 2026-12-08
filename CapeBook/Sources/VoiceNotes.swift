@@ -354,9 +354,11 @@ struct VoiceNotesSettingsView: View {
                     }
                 }
             }
-            Section("Распознавание речи") {
+            Section {
                 LabeledContent("Модель", value: "Встроенная в iOS, русский")
                 LabeledContent("Работает", value: VoiceRecorder.onDevice ? "на телефоне, без интернета" : "через интернет (Apple)")
+            } header: {
+                Text("Распознавание речи")
             } footer: {
                 Text("Модель GigaAM можно будет подключить отдельно — для неё нужна загрузка около 200–300 МБ.")
             }
