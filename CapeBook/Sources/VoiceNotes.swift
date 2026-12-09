@@ -377,6 +377,8 @@ struct FinishedBookView: View {
     var liveSeconds: Int = 0
     @State private var reflection = ""
     @State private var saved = false
+    @StateObject private var dictation = VoiceRecorder()
+    @State private var dictationBase = ""
     @FocusState private var editing: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -429,6 +431,32 @@ struct FinishedBookView: View {
                             .scrollContentBackground(.hidden)
                             .padding(10)
                             .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        // диктовка: нажали — говорите, текст сразу появляется в поле; нажали ещё раз — готово
+                        HStack(spacing: 12) {
+                            Button {
+                                Task {
+                                    if dictation.isRecording {
+                                        _ = await dictation.stop()
+                                    } else {
+                                        editing = false
+                                        dictationBase = reflection.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        await dictation.start()
+                                    }
+                                }
+                            } label: {
+                                Label(dictation.isRecording ? "Стоп" : "Надиктовать",
+                                      systemImage: dictation.isRecording ? "stop.fill" : "mic.fill")
+                                    .padding(.horizontal, 6).padding(.vertical, 4)
+                            }
+                            .buttonStyle(.glass)
+                            .tint(dictation.isRecording ? .red : .green)
+                            if dictation.isRecording {
+                                Circle().fill(Color.red).frame(width: 8, height: 8)
+                                Text(VoiceRecorderPanel.clock(dictation.elapsed)).monospacedDigit()
+                                LevelBars(level: dictation.level).frame(height: 20)
+                            }
+                        }
+                        if let e = dictation.error { Text(e).font(.footnote).foregroundStyle(.red) }
                         Button {
                             store.setReflection(reflection, for: bookID)
                             saved = true
@@ -455,6 +483,12 @@ struct FinishedBookView: View {
             }
         }
         .onAppear { reflection = store.book(bookID)?.reflection ?? "" }
+        .onChange(of: dictation.text) { _, t in
+            guard dictation.isRecording || !t.isEmpty else { return }
+            reflection = dictationBase.isEmpty ? t : dictationBase + "\n" + t
+            saved = false
+        }
+        .onDisappear { if dictation.isRecording { dictation.cancel() } }
     }
 
     private func stat(_ value: String, _ label: String) -> some View {

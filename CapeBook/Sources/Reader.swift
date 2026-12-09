@@ -684,11 +684,11 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     private let micTab = UIButton(type: .custom)
     private func setupMicTab() {
         var cfg = UIButton.Configuration.plain()
-        cfg.image = UIImage(systemName: "mic.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
+        cfg.image = UIImage(systemName: "mic.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
         cfg.contentInsets = .zero
         micTab.configuration = cfg
         micTab.backgroundColor = UIColor.black.withAlphaComponent(0.06)
-        micTab.layer.cornerRadius = 9
+        micTab.layer.cornerRadius = 12
         micTab.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]   // «язычок», свисающий сверху
         micTab.addTarget(self, action: #selector(openVoiceNote), for: .touchUpInside)
         view.addSubview(micTab)
@@ -697,10 +697,14 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     private func applyMicTab() {
         micTab.isHidden = !settings.voiceNotes
         let dark = settings.theme.isDark
-        micTab.tintColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.4)
-        micTab.backgroundColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.07)
-        let safe = view.window?.safeAreaInsets ?? view.safeAreaInsets
-        micTab.frame = CGRect(x: view.bounds.width / 2 - 22, y: max(safe.top, 20) + 2, width: 44, height: 18)
+        micTab.tintColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.55)
+        micTab.backgroundColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.12)
+        // «хлястик» свисает с верхнего края экрана справа от Dynamic Island
+        let w = view.bounds.width
+        micTab.frame = CGRect(x: w * 0.76 - 22, y: 0, width: 44, height: 34)
+        var cfg = micTab.configuration
+        cfg?.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0)
+        micTab.configuration = cfg
         view.bringSubviewToFront(micTab)
     }
     private var currentPageLabel: String {
