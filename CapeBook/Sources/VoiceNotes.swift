@@ -433,6 +433,7 @@ struct VoiceNotesListView: View {
                     }
                     .padding(.vertical, 6)
                 } header: { Text("Новая мысль") }
+                .listRowBackground(GlassRow.color)
             }
             if let r = store.book(bookID)?.reflection {
                 Section {
@@ -480,6 +481,7 @@ struct VoiceNotesListView: View {
                 }
             }
             } header: { if !notes.isEmpty { Text("Мои заметки · \(notes.count)") } }
+            .listRowBackground(GlassRow.color)
         }
         .onDisappear { if recorder.isRecording { recorder.cancel() } }
         .overlay {
@@ -488,6 +490,7 @@ struct VoiceNotesListView: View {
                                        description: Text("Во время чтения откройте меню и нажмите 🎤, чтобы надиктовать мысль."))
             }
         }
+        .scrollContentBackground(.hidden)                // стеклянный фон окна
         .navigationTitle("Голосовые заметки")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -532,6 +535,7 @@ struct VoiceNotesSettingsView: View {
             } footer: {
                 Text("Если выключить, язычок записи в книге и раздел заметок пропадут. Сохранённые заметки останутся.")
             }
+            .listRowBackground(GlassRow.color)
             Section("Проверка записи") {
                 VoiceRecorderPanel(recorder: recorder, hint: "Нажмите REC и скажите пару фраз — проверим микрофон и распознавание.") { text, _ in
                     lastTest = text.isEmpty ? "Ничего не распознано — попробуйте говорить чуть громче." : text
@@ -544,6 +548,7 @@ struct VoiceNotesSettingsView: View {
                     }
                 }
             }
+            .listRowBackground(GlassRow.color)
             Section {
                 LabeledContent("Модель", value: modernStatus)
                 Toggle("Точнее — через сервер Apple", isOn: $server)
@@ -567,7 +572,9 @@ struct VoiceNotesSettingsView: View {
             } footer: {
                 Text("«Через сервер Apple»: запись отправляется на распознавание в Apple — русский текст получается заметно точнее, с нормальными знаками препинания. Нужен интернет. Если выключено — распознавание прямо на телефоне, без интернета, но хуже.\n\nЕсли в новой модели iOS 26 появится русский, приложение переключится на неё само.")
             }
+            .listRowBackground(GlassRow.color)
         }
+        .scrollContentBackground(.hidden)                // стеклянный фон окна
         .navigationTitle("Голосовые заметки")
         .navigationBarTitleDisplayMode(.inline)
         .task {

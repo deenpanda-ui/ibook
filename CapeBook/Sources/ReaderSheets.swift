@@ -26,9 +26,9 @@ struct TocView: View {
                 if mode == 0 { contents } else if mode == 1 { bookmarks } else { progressTab }
             }
             .listStyle(.insetGrouped)
-            // одинаковый плотный фон во всех трёх вкладках — текст хорошо читается
+            // стеклянный фон: сквозь меню чуть видна страница, текст тёмный и хорошо читается
             .scrollContentBackground(.hidden)
-            .background(Color(.systemGroupedBackground))
+            .background(Color.clear)
             .environment(\.defaultMinListRowHeight, 48)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -90,6 +90,7 @@ struct TocView: View {
                 }
                 .padding(.vertical, 6)
             }
+            .listRowBackground(GlassRow.color)
             Section("Время чтения этой книги") {
                 LabeledContent("Всего", value: Self.duration(total))
                 LabeledContent("Сегодня", value: Self.duration(today))
@@ -97,6 +98,7 @@ struct TocView: View {
                 if pagesRead > 0 { LabeledContent("Перевёрнуто страниц", value: "\(pagesRead)") }
                 if let first { LabeledContent("Начато", value: first.formatted(.dateTime.day().month().year())) }
             }
+            .listRowBackground(GlassRow.color)
             estimateSection(progress: value)
         }
     }
@@ -130,6 +132,7 @@ struct TocView: View {
                  ? "Пока данных мало — оценка близка к средней скорости и будет уточняться, пока вы читаете в своём обычном темпе."
                  : String(format: "Учтено %.0f мин вашего чтения. Пролистывания и прыжки по ползунку не считаются.", est.measuredMinutes))
         }
+        .listRowBackground(GlassRow.color)
     }
 
     static func duration(_ s: Int) -> String {
@@ -150,6 +153,7 @@ struct TocView: View {
                         .foregroundStyle(marked ? Color.red : Color.green)
                 }
             }
+            .listRowBackground(GlassRow.color)
             Section {
             ForEach(list) { bm in
                 Button { onBookmark(bm) } label: {
@@ -158,10 +162,11 @@ struct TocView: View {
                         Text(bm.createdAt.formatted(.dateTime.day().month().hour().minute())).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .listRowBackground(Color(.secondarySystemGroupedBackground))
+                .listRowBackground(GlassRow.color)
                 .swipeActions { Button(role: .destructive) { store.deleteBookmark(bookID: bookID, bm) } label: { Label("Удалить", systemImage: "trash") } }
             }
             }
+            .listRowBackground(GlassRow.color)
         }
         .overlay {
             if list.isEmpty {
@@ -187,7 +192,7 @@ struct TocView: View {
                         }
                     }
                     .id(e.id)
-                    .listRowBackground(Color(.secondarySystemGroupedBackground))
+                    .listRowBackground(GlassRow.color)
                 } } }
                 .onAppear {
                     if let e = entries.last(where: { $0.chapter <= currentChapter }) { proxy.scrollTo(e.id, anchor: .center) }
@@ -230,6 +235,7 @@ struct ReaderSettingsView: View {
                         }
                     }
                 }
+                .listRowBackground(GlassRow.color)
                 Section("Шрифт") {
                     Picker("Шрифт", selection: $settings.fontFamily) {
                         ForEach(ReaderFonts.all.indices, id: \.self) { i in
@@ -246,6 +252,7 @@ struct ReaderSettingsView: View {
                     }
                     Stepper("Межстрочный интервал: \(Int(settings.lineSpacing))", value: $settings.lineSpacing, in: -6...16, step: 1)
                 }
+                .listRowBackground(GlassRow.color)
                 Section("Страница") {
                     VStack(alignment: .leading) {
                         Text("Отступ текста сверху: \(Int(settings.topInset))")
@@ -257,6 +264,7 @@ struct ReaderSettingsView: View {
                     }
                     Toggle("Не поворачивать экран", isOn: $settings.lockOrientation)
                 }
+                .listRowBackground(GlassRow.color)
                 Section {
                     Toggle("Поменять тап-зоны", isOn: $settings.swapTapZones)
                 } footer: {
@@ -264,6 +272,7 @@ struct ReaderSettingsView: View {
                          ? "Тап по левому краю — следующая страница, по правому — предыдущая."
                          : "Тап по правому краю — следующая страница, по левому — предыдущая.")
                 }
+                .listRowBackground(GlassRow.color)
                 Section {
                     NavigationLink {
                         VoiceNotesSettingsView(enabled: $settings.voiceNotes)
@@ -271,15 +280,24 @@ struct ReaderSettingsView: View {
                         LabeledContent("Голосовые заметки", value: settings.voiceNotes ? "Вкл." : "Выкл.")
                     }
                 }
+                .listRowBackground(GlassRow.color)
                 Section {
                     Toggle("Листать страницы кнопками громкости", isOn: $settings.volumeKeys)
                 } footer: {
                     Text("Громкость вниз — следующая страница, громкость вверх — предыдущая. Пока открыта книга, кнопки громкость не меняют.")
                 }
+                .listRowBackground(GlassRow.color)
             }
+            .scrollContentBackground(.hidden)            // стеклянный фон окна
             .navigationTitle("Оформление")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: settings) { _, new in onChange(new) }
         }
     }
+}
+
+
+/// Строки меню поверх книги: полупрозрачные, как стекло — фон окна просвечивает
+enum GlassRow {
+    static let color = Color.white.opacity(0.38)
 }
