@@ -10,10 +10,19 @@ permissions:
   contents: write
 jobs:
   sherpa:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version
       - name: Models report
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,5 +67,7 @@ jobs:
           ls -la /tmp/pub /tmp/pub/frameworks
           cd /tmp/pub && git init -q && git checkout -q -b sherpa-ios
           git config user.name "capebook-ci"; git config user.email "capebook-ci@users.noreply.github.com"
-          git add -A . && git commit -qm "sherpa-onnx iOS build ${{ github.run_number }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" sherpa-ios
+          git add -A . && git commit -qm "sherpa-onnx iOS build ${{ github.run_number }} on ${{ matrix.runner }}"
+          # удачная сборка -> sherpa-ios; неудачная -> отдельная ветка с логом, чтобы не затереть удачную
+          if [ -f frameworks/sherpa-onnx.xcframework.zip ]; then B=sherpa-ios; else B=sherpa-ios-fail-${{ matrix.runner }}; fi
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:$B
