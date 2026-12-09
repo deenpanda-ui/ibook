@@ -33,6 +33,8 @@ final class VoiceRecorder: ObservableObject {
     private var startedAt = Date()
     private var tick: Timer?
     private var committed = ""                 // текст прошлых отрезков (распознавание иногда начинает заново)
+    private var lastPartial = ""               // последний промежуточный текст текущего отрезка
+    private let box = RequestBox()             // куда микрофон отдаёт звук (меняется при перезапуске распознавания)
 
     static var onDevice: Bool { SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))?.supportsOnDeviceRecognition ?? false }
 
@@ -56,35 +58,20 @@ final class VoiceRecorder: ObservableObject {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch { self.error = "Не удалось включить микрофон."; return }
 
-        text = ""; committed = ""; elapsed = 0; level = 0
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        req.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-        request = req
+        text = ""; committed = ""; lastPartial = ""; elapsed = 0; level = 0
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
+        let box = self.box
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            req.append(buffer)
+            box.append(buffer)
             let lvl = Self.rms(buffer)
             Task { @MainActor in self?.level = lvl }
         }
         engine.prepare()
         do { try engine.start() } catch { self.error = "Микрофон не запустился."; cleanup(); return }
-
-        task = recognizer.recognitionTask(with: req) { [weak self] result, err in
-            Task { @MainActor in
-                guard let self else { return }
-                if let r = result {
-                    let t = r.bestTranscription.formattedString
-                    self.text = self.committed.isEmpty ? t : self.committed + " " + t
-                    if r.isFinal, self.isRecording { self.committed = self.text }   // пауза в речи — запомнить и слушать дальше
-                }
-                if err != nil, self.isRecording, self.text.isEmpty { self.error = "Не получилось распознать речь." }
-            }
-        }
+        startRecognition()
         startedAt = Date()
         isRecording = true
         tick = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
@@ -98,6 +85,54 @@ final class VoiceRecorder: ObservableObject {
         Diagnostics.log("заметка: запись началась (на устройстве: \(recognizer.supportsOnDeviceRecognition))")
     }
 
+    /// Новый отрезок распознавания. iOS заканчивает распознавание после паузы в речи —
+    /// раньше на этом запись по сути обрывалась и сохранялись только кусочки.
+    /// Теперь сказанное сохраняется, а распознавание тут же продолжается дальше.
+    private func startRecognition() {
+        guard let recognizer else { return }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        req.addsPunctuation = true
+        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        request = req
+        box.set(req)
+        lastPartial = ""
+        task = recognizer.recognitionTask(with: req) { [weak self] result, err in
+            Task { @MainActor in
+                guard let self, req === self.request else { return }
+                if let r = result {
+                    let t = r.bestTranscription.formattedString
+                    // распознаватель сам начал фразу заново (после паузы) — прошлую фразу не терять
+                    if !self.lastPartial.isEmpty, !t.isEmpty, t.count < self.lastPartial.count,
+                       !t.lowercased().hasPrefix(String(self.lastPartial.lowercased().prefix(6))) {
+                        self.commit(self.lastPartial)
+                    }
+                    self.lastPartial = t
+                    self.text = Self.join(self.committed, t)
+                    if r.isFinal {
+                        self.commit(t)
+                        if self.isRecording { self.startRecognition() }   // слушаем дальше
+                    }
+                } else if err != nil {
+                    self.commit(self.lastPartial)
+                    if self.isRecording { self.startRecognition() }
+                }
+            }
+        }
+    }
+    private func commit(_ t: String) {
+        let s = t.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty else { return }
+        committed = Self.join(committed, s)
+        lastPartial = ""
+        text = committed
+    }
+    private static func join(_ a: String, _ b: String) -> String {
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        return a + " " + b
+    }
+
     /// Остановить запись и вернуть итоговый текст (дождавшись последних слов)
     func stop() async -> String {
         guard isRecording else { return text }
@@ -105,8 +140,8 @@ final class VoiceRecorder: ObservableObject {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
-        try? await Task.sleep(for: .milliseconds(700))        // распознаватель дописывает хвост
-        let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? await Task.sleep(for: .milliseconds(900))        // распознаватель дописывает хвост
+        let result = Self.join(committed, lastPartial).trimmingCharacters(in: .whitespacesAndNewlines)
         cleanup()
         Diagnostics.log("заметка: запись остановлена, \(result.count) зн.")
         return result
@@ -122,6 +157,7 @@ final class VoiceRecorder: ObservableObject {
     private func cleanup() {
         task?.cancel(); task = nil
         request = nil
+        box.set(nil)
         tick?.invalidate(); tick = nil
         level = 0
         UIApplication.shared.isIdleTimerDisabled = false
@@ -256,8 +292,12 @@ struct VoiceNotesListView: View {
     @EnvironmentObject var store: Store
     let bookID: UUID
     var onOpen: ((VoiceNote) -> Void)? = nil
+    /// где сейчас читаем — тогда сверху есть запись новой заметки к этой странице
+    var recordPlace: (chapter: Int, offset: Int, label: String)? = nil
     @State private var copied: UUID?
     @State private var copiedAll = false
+    @StateObject private var recorder = VoiceRecorder()
+    @State private var justSaved = false
 
     private var notes: [VoiceNote] {
         store.voiceNotes.filter { $0.bookID == bookID }.sorted { ($0.chapter, $0.offset, $0.createdAt) < ($1.chapter, $1.offset, $1.createdAt) }
@@ -267,11 +307,42 @@ struct VoiceNotesListView: View {
         let body = notes.map { n in
             "[\(n.pageLabel), \(n.createdAt.formatted(.dateTime.day().month().hour().minute()))]\n\(n.text)"
         }.joined(separator: "\n\n")
-        return "Мои мысли при чтении книги «\(title)»\n\n" + body
+        var out = "Мои мысли при чтении книги «\(title)»\n\n" + body
+        if let r = store.book(bookID)?.reflection { out += "\n\nМоя рефлексия о книге:\n" + r }
+        return out
     }
 
     var body: some View {
         List {
+            if let place = recordPlace {
+                Section {
+                    VoiceRecorderPanel(recorder: recorder,
+                                       hint: justSaved ? "Заметка сохранена ✓ Можно надиктовать следующую." : "Нажмите REC и говорите. Нажмите ещё раз — мысль сохранится к странице (\(place.label)).") { text, secs in
+                        guard !text.isEmpty else { return }
+                        store.addVoiceNote(VoiceNote(bookID: bookID, bookTitle: store.book(bookID)?.title ?? "",
+                                                     chapter: place.chapter, offset: place.offset,
+                                                     pageLabel: place.label, text: text, seconds: secs))
+                        justSaved = true
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    }
+                    .padding(.vertical, 6)
+                } header: { Text("Новая мысль") }
+            }
+            if let r = store.book(bookID)?.reflection {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(r).font(.custom("Literata-Regular", size: 17)).textSelection(.enabled)
+                        Button {
+                            UIPasteboard.general.string = r
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        } label: { Label("Копировать", systemImage: "doc.on.doc").font(.subheadline) }
+                            .buttonStyle(.borderless).tint(.green)
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(Color.green.opacity(0.10))
+                } header: { Label("Моя рефлексия", systemImage: "sparkles") }
+            }
+            Section {
             ForEach(notes) { n in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -302,17 +373,19 @@ struct VoiceNotesListView: View {
                     Button(role: .destructive) { store.deleteVoiceNote(n) } label: { Label("Удалить", systemImage: "trash") }
                 }
             }
+            } header: { if !notes.isEmpty { Text("Мои заметки · \(notes.count)") } }
         }
+        .onDisappear { if recorder.isRecording { recorder.cancel() } }
         .overlay {
-            if notes.isEmpty {
+            if notes.isEmpty && recordPlace == nil && store.book(bookID)?.reflection == nil {
                 ContentUnavailableView("Заметок пока нет", systemImage: "mic",
-                                       description: Text("Во время чтения нажмите на маленький язычок вверху экрана и надиктуйте мысль."))
+                                       description: Text("Во время чтения откройте меню и нажмите 🎤, чтобы надиктовать мысль."))
             }
         }
         .navigationTitle("Голосовые заметки")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !notes.isEmpty {
+            if !notes.isEmpty || store.book(bookID)?.reflection != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         UIPasteboard.general.string = allText
@@ -564,4 +637,13 @@ final class ConfettiView: UIView {
             else { UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill() }
         }
     }
+}
+
+
+/// Звук с микрофона приходит в своём потоке — передаём его текущему запросу распознавания под замком
+final class RequestBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var req: SFSpeechAudioBufferRecognitionRequest?
+    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); req = r; lock.unlock() }
+    func append(_ b: AVAudioPCMBuffer) { lock.lock(); let r = req; lock.unlock(); r?.append(b) }
 }

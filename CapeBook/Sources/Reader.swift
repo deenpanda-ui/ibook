@@ -124,7 +124,7 @@ final class PageViewController: UIViewController {
 // MARK: - Читалка
 
 final class ReaderViewController: UIViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate,
-                                  UITextViewDelegate, UIGestureRecognizerDelegate {
+                                  UITextViewDelegate, UIGestureRecognizerDelegate, UIAdaptivePresentationControllerDelegate {
     private var book: Book
     private let content: BookContent
     private var settings = ReaderSettings.load()
@@ -666,6 +666,10 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         current = (vc.chapter, vc.page)
         pageChanged()
     }
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        applyVolumeKeys()                               // окно заметок закрыли — кнопки громкости снова листают
+    }
+
     // MARK: «Вы прочитали книгу!»
     private var finishedShownAt = Date.distantPast
     private func showFinished() {
@@ -695,7 +699,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         applyMicTab()
     }
     private func applyMicTab() {
-        micTab.isHidden = !settings.voiceNotes
+        micTab.isHidden = true            // запись — из меню чтения (🎤), на странице ничего лишнего
         let dark = settings.theme.isDark
         micTab.tintColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.55)
         micTab.backgroundColor = (dark ? UIColor.white : UIColor.black).withAlphaComponent(0.12)
@@ -733,16 +737,19 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         present(host, animated: true)
     }
     private func showVoiceNotesList() {
+        volumePager.stop()                              // микрофону нужна своя аудиосессия
         let host = UIHostingController(rootView: NavigationStack {
-            VoiceNotesListView(bookID: book.id) { [weak self] n in
+            VoiceNotesListView(bookID: book.id, onOpen: { [weak self] n in
                 guard let self else { return }
                 self.dismiss(animated: true)
                 let p = self.pages(n.chapter)
                 self.show(n.chapter, p.page(containing: n.offset), animated: false, forward: true)
                 self.savePosition()
-            }
+                self.applyVolumeKeys()
+            }, recordPlace: (current.chapter, currentOffset(), currentPageLabel))
         }.environmentObject(Store.shared))
         if let sheet = host.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
+        host.presentationController?.delegate = self
         present(host, animated: true)
     }
     private func toast(_ text: String) {
