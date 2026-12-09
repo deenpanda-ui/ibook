@@ -676,6 +676,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        settingsOpen = false
         applyVolumeKeys()                               // окно заметок закрыли — кнопки громкости снова листают
     }
 
@@ -797,7 +798,14 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
     private func applyVolumeKeys() {
         if settings.volumeKeys, view.window != nil { volumePager.start() } else { volumePager.stop() }
     }
+    private var settingsOpen = false
     private func volumeTurn(forward: Bool) {
+        // поверх книги открыто окно (меню, заметки, запись) — громкость не листает:
+        // при включении микрофона iOS сама «двигает» громкость, и страница перелистывалась
+        if presentedViewController != nil && !settingsOpen {
+            Diagnostics.log("громкость: пропущено — открыто окно")
+            return
+        }
         guard !userCurling else { return }
         timer.activity(pageTurn: false)
         clearSelection()
@@ -990,6 +998,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         })
     }
     @objc private func showSettings() {
+        settingsOpen = true
         let off = currentOffset()
         let host = UIHostingController(rootView: ReaderSettingsView(settings: settings) { [weak self] new in
             guard let self else { return }
@@ -1015,6 +1024,7 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
             sheet.prefersGrabberVisible = true
             sheet.prefersScrollingExpandsWhenScrolledToEdge = false
         }
+        host.presentationController?.delegate = self
         present(host, animated: true)
     }
     @objc private func showToc() {
