@@ -1,0 +1,62 @@
+name: sherpa-onnx for iOS (GigaAM)
+# Собирает движок распознавания речи sherpa-onnx под iOS и выясняет, какие модели GigaAM есть.
+# Результат кладётся в ветку sherpa-ios: xcframework'и, заголовок C API, Swift-обёртка и отчёт о моделях.
+on:
+  push:
+    branches: [capebook-app]
+    paths: ['.github/sherpa-trigger']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sherpa:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Models report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/pub
+          R=/tmp/pub/models.txt
+          echo "== GigaAM assets in k2-fsa/sherpa-onnx asr-models ==" > $R
+          gh api --paginate "repos/k2-fsa/sherpa-onnx/releases/tags/asr-models" --jq '.assets[] | "\(.name)\t\(.size)\t\(.browser_download_url)"' > /tmp/all.txt || true
+          gh api --paginate "repos/k2-fsa/sherpa-onnx/releases/0/assets?per_page=100" --jq '.[] | "\(.name)\t\(.size)\t\(.browser_download_url)"' >> /tmp/all.txt 2>/dev/null || true
+          grep -i -E "giga|silero" /tmp/all.txt | sort -u >> $R || true
+          echo "" >> $R
+          echo "== total assets listed: $(wc -l < /tmp/all.txt) ==" >> $R
+          # содержимое архивов GigaAM (что внутри: модель, токены)
+          for u in $(grep -i giga /tmp/all.txt | cut -f3 | sort -u); do
+            echo "" >> $R; echo "== $u ==" >> $R
+            curl -sL "$u" -o /tmp/m.tar.bz2 && tar tjvf /tmp/m.tar.bz2 >> $R 2>&1 || echo "download failed" >> $R
+            # README/версия внутри архива, если есть
+            tar xjf /tmp/m.tar.bz2 -C /tmp 2>/dev/null && find /tmp -maxdepth 2 -name "*.md" -path "*giga*" -exec head -40 {} \; >> $R 2>/dev/null || true
+            rm -f /tmp/m.tar.bz2
+          done
+          gh api "repos/k2-fsa/sherpa-onnx/releases/latest" --jq '.tag_name' > /tmp/pub/latest.txt || true
+          cat $R | head -200
+      - name: Build sherpa-onnx xcframework
+        run: |
+          TAG=$(cat /tmp/pub/latest.txt 2>/dev/null || echo master)
+          git clone --depth 1 --branch "$TAG" https://github.com/k2-fsa/sherpa-onnx.git /tmp/sherpa || git clone --depth 1 https://github.com/k2-fsa/sherpa-onnx.git /tmp/sherpa
+          cd /tmp/sherpa
+          ./build-ios.sh 2>&1 | tail -60 | tee /tmp/pub/build-ios.log
+          ls -R build-ios | grep -i -E "xcframework|\.a$|Info.plist" | head -60 >> /tmp/pub/build-ios.log
+      - name: Publish to sherpa-ios branch
+        if: always()
+        run: |
+          cd /tmp/sherpa 2>/dev/null || true
+          mkdir -p /tmp/pub/frameworks
+          if [ -d build-ios/sherpa-onnx.xcframework ]; then
+            (cd build-ios && zip -qry /tmp/pub/frameworks/sherpa-onnx.xcframework.zip sherpa-onnx.xcframework)
+          fi
+          ORT=$(find build-ios -maxdepth 3 -name "onnxruntime.xcframework" -type d 2>/dev/null | head -1)
+          if [ -n "$ORT" ]; then (cd "$(dirname "$ORT")" && zip -qry /tmp/pub/frameworks/onnxruntime.xcframework.zip onnxruntime.xcframework); fi
+          cp sherpa-onnx/c-api/c-api.h /tmp/pub/ 2>/dev/null || true
+          cp swift-api-examples/SherpaOnnx.swift /tmp/pub/ 2>/dev/null || true
+          ls -la /tmp/pub /tmp/pub/frameworks
+          cd /tmp/pub && git init -q && git checkout -q -b sherpa-ios
+          git config user.name "capebook-ci"; git config user.email "capebook-ci@users.noreply.github.com"
+          git add -A . && git commit -qm "sherpa-onnx iOS build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" sherpa-ios

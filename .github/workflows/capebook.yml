@@ -2,6 +2,7 @@ name: CapeBook build
 on:
   push:
     branches: [capebook-app]
+    paths-ignore: ['.github/sherpa-trigger', '.github/workflows/sherpa-ios.yml']
   workflow_dispatch:
 permissions:
   contents: write
