@@ -299,5 +299,5 @@ struct ReaderSettingsView: View {
 
 /// Строки меню поверх книги: полупрозрачные, как стекло — фон окна просвечивает
 enum GlassRow {
-    static let color = Color.white.opacity(0.38)
+    static let color = Color.white.opacity(0.12)   // почти прозрачные — как прежнее стекло
 }
