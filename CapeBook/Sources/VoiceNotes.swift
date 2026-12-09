@@ -482,6 +482,7 @@ struct FinishedBookView: View {
                 }
             }
         }
+        .overlay { ConfettiBurst().allowsHitTesting(false).ignoresSafeArea() }
         .onAppear { reflection = store.book(bookID)?.reflection ?? "" }
         .onChange(of: dictation.text) { _, t in
             guard dictation.isRecording || !t.isEmpty else { return }
@@ -499,5 +500,68 @@ struct FinishedBookView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+
+// MARK: - Конфетти: короткий разноцветный «взрыв» при открытии окна итогов
+
+struct ConfettiBurst: UIViewRepresentable {
+    func makeUIView(context: Context) -> ConfettiView { ConfettiView() }
+    func updateUIView(_ v: ConfettiView, context: Context) {}
+}
+
+final class ConfettiView: UIView {
+    private var fired = false
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !fired, bounds.width > 0 else { return }
+        fired = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.burst() }
+    }
+
+    private func burst() {
+        let colors: [UIColor] = [.systemRed, .systemOrange, .systemYellow, .systemGreen, .systemTeal, .systemBlue, .systemPurple, .systemPink]
+        let emitter = CAEmitterLayer()
+        emitter.emitterPosition = CGPoint(x: bounds.midX, y: bounds.height * 0.22)
+        emitter.emitterShape = .point
+        emitter.emitterSize = CGSize(width: 1, height: 1)
+        emitter.renderMode = .unordered
+        emitter.emitterCells = colors.flatMap { c in [cell(c, rect: true), cell(c, rect: false)] }
+        emitter.beginTime = CACurrentMediaTime()
+        layer.addSublayer(emitter)
+        // короткий выброс — и всё, конфетти разлетаются и падают
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { emitter.birthRate = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { emitter.removeFromSuperlayer() }
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    }
+
+    private func cell(_ color: UIColor, rect: Bool) -> CAEmitterCell {
+        let c = CAEmitterCell()
+        c.contents = Self.piece(rect: rect).cgImage
+        c.color = color.cgColor
+        c.birthRate = 22
+        c.lifetime = 4.5
+        c.velocity = 330
+        c.velocityRange = 150
+        c.emissionLongitude = -.pi / 2          // вверх
+        c.emissionRange = .pi * 0.9             // веером во все стороны
+        c.yAcceleration = 380                   // и падают вниз
+        c.spin = 3.5
+        c.spinRange = 6
+        c.scale = 0.55
+        c.scaleRange = 0.3
+        c.alphaSpeed = -0.2
+        return c
+    }
+
+    private static func piece(rect: Bool) -> UIImage {
+        let size = rect ? CGSize(width: 14, height: 7) : CGSize(width: 9, height: 9)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor.white.setFill()
+            if rect { ctx.fill(CGRect(origin: .zero, size: size)) }
+            else { UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill() }
+        }
     }
 }
