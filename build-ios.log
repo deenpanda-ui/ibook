@@ -1,0 +1,120 @@
+[ 15%] Built target fst
+[ 16%] Built target fstfar
+[ 17%] Built target fstlookahead
+[ 18%] Built target fstngram
+[ 19%] Built target utf8proc
+[ 22%] Built target kaldifst_core
+[ 25%] Built target kaldi-decoder-core
+[ 31%] Built target kaldi-hmm-gmm-core
+[100%] Built target sherpa-onnx-core
+[100%] Built target sherpa-onnx-c-api
+[100%] Built target sherpa-onnx-cxx-api
+Install the project...
+-- Install configuration: "Release"
+-- Installing: /tmp/sherpa/build-ios/install/lib/libkaldi-native-fbank-core.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libkissfft-float.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libkaldi-native-io-core.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-fst.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-fstfar.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-fstlookahead.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-fstngram.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libutf8proc.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-kaldifst-core.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libkaldi-decoder-core.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libkaldi-hmm-gmm-core.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libssentencepiece_core.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-core.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-c-api.a
+-- Installing: /tmp/sherpa/build-ios/install/lib/libsherpa-onnx-cxx-api.a
+-- Installing: /tmp/sherpa/build-ios/install/include/sherpa-onnx/c-api/c-api.h
+-- Installing: /tmp/sherpa/build-ios/install/include/sherpa-onnx/c-api/cxx-api.h
+-- Installing: /tmp/sherpa/build-ios/install/sherpa-onnx.pc
+Generate xcframework
+/Applications/Xcode_26.3.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/libtool: for architecture: x86_64 file: build/simulator/lib/libsherpa-onnx-fstngram.a(nthbit.cc.o) has no symbols
+build/os64/libsherpa-onnx.a -> build/os64/libsherpa-onnx-c-api.a
+build/simulator/libsherpa-onnx.a -> build/simulator/libsherpa-onnx-c-api.a
+xcframework successfully written out to: /private/tmp/sherpa/build-ios/sherpa-onnx.xcframework
+  adding: sherpa-onnx.xcframework/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/SherpaOnnxC (deflated 73%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/Headers/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/Headers/sherpa-onnx/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/Headers/sherpa-onnx/c-api/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/Headers/sherpa-onnx/c-api/c-api.h (deflated 84%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/Modules/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/Modules/module.modulemap (deflated 10%)
+  adding: sherpa-onnx.xcframework/ios-arm64_x86_64-simulator/SherpaOnnxC.framework/Info.plist (deflated 54%)
+  adding: sherpa-onnx.xcframework/ios-arm64/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/SherpaOnnxC (deflated 73%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/Headers/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/Headers/sherpa-onnx/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/Headers/sherpa-onnx/c-api/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/Headers/sherpa-onnx/c-api/c-api.h (deflated 84%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/Modules/ (stored 0%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/Modules/module.modulemap (deflated 10%)
+  adding: sherpa-onnx.xcframework/ios-arm64/SherpaOnnxC.framework/Info.plist (deflated 54%)
+  adding: sherpa-onnx.xcframework/Info.plist (deflated 67%)
+Checksum:
+15ced2ecc710104cdfa1b850edf2a6db873193094cb144cfe4e0ecb34707b489
+sherpa-onnx-v2.0.4-ios-static.xcframework.zip
+sherpa-onnx.xcframework
+libsherpa-onnx-c-api.a
+Info.plist
+libkaldi-decoder-core.a
+libkaldi-hmm-gmm-core.a
+libkaldi-native-fbank-core.a
+libkaldi-native-io-core.a
+libkissfft-float.a
+libsherpa-onnx-c-api.a
+libsherpa-onnx-core.a
+libsherpa-onnx-cxx-api.a
+libsherpa-onnx-fst.a
+libsherpa-onnx-fstfar.a
+libsherpa-onnx-fstlookahead.a
+libsherpa-onnx-fstngram.a
+libsherpa-onnx-kaldifst-core.a
+libssentencepiece_core.a
+libutf8proc.a
+Info.plist
+libsherpa-onnx-c-api.a
+libkaldi-decoder-core.a
+libkaldi-hmm-gmm-core.a
+libkaldi-native-fbank-core.a
+libkaldi-native-io-core.a
+libkissfft-float.a
+libsherpa-onnx-c-api.a
+libsherpa-onnx-core.a
+libsherpa-onnx-fst.a
+libsherpa-onnx-fstfar.a
+libsherpa-onnx-fstlookahead.a
+libsherpa-onnx-fstngram.a
+libsherpa-onnx-kaldifst-core.a
+libssentencepiece_core.a
+libutf8proc.a
+Info.plist
+Info.plist
+libkaldi-decoder-core.a
+libkaldi-hmm-gmm-core.a
+libkaldi-native-fbank-core.a
+libkaldi-native-io-core.a
+libkissfft-float.a
+libsherpa-onnx-c-api.a
+libsherpa-onnx-core.a
+libsherpa-onnx-cxx-api.a
+libsherpa-onnx-fst.a
+libsherpa-onnx-fstfar.a
+libsherpa-onnx-fstlookahead.a
+libsherpa-onnx-fstngram.a
+libsherpa-onnx-kaldifst-core.a
+libssentencepiece_core.a
+libutf8proc.a
+Info.plist
+libkaldi-decoder-core.a
+libkaldi-hmm-gmm-core.a
+libkaldi-native-fbank-core.a
+libkaldi-native-io-core.a
+libkissfft-float.a
+libsherpa-onnx-c-api.a
+libsherpa-onnx-core.a
