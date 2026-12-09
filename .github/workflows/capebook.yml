@@ -24,6 +24,15 @@ jobs:
           xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Fetch sherpa-onnx frameworks (GigaAM)
+        run: |
+          git fetch --depth 1 origin sherpa-ios
+          mkdir -p CapeBook/Frameworks
+          for f in sherpa-onnx onnxruntime; do
+            git show FETCH_HEAD:frameworks/$f.xcframework.zip > /tmp/$f.zip
+            unzip -qo /tmp/$f.zip -d CapeBook/Frameworks
+          done
+          ls CapeBook/Frameworks
       - name: Build
         id: build
         continue-on-error: true

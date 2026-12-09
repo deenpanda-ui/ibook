@@ -43,6 +43,10 @@ final class VoiceRecorder: ObservableObject {
     private var resultsTask: Task<Void, Never>?
     private var finalized = ""
     private var volatile = ""
+    // скачанная модель GigaAM (Сбер)
+    private var giga: GigaAMEngine?
+    private var gigaText = ""
+    private var gigaSpeaking = false
 
     /// Русский в новом движке iOS 26 (nil — языка нет, работает прежнее распознавание)
     static func modernLocale() async -> Locale? {
@@ -112,9 +116,11 @@ final class VoiceRecorder: ObservableObject {
     static var onDevice: Bool { SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))?.supportsOnDeviceRecognition ?? false }
 
     /// Спросить доступ к микрофону и распознаванию речи
-    static func requestPermissions() async -> String? {
-        let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
-        guard speech == .authorized else { return "Нет доступа к распознаванию речи. Разрешите в Настройках → CapeBook." }
+    static func requestPermissions(speech needSpeech: Bool = true) async -> String? {
+        if needSpeech {
+            let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+            guard speech == .authorized else { return "Нет доступа к распознаванию речи. Разрешите в Настройках → CapeBook." }
+        }
         let mic = await AVAudioApplication.requestRecordPermission()
         guard mic else { return "Нет доступа к микрофону. Разрешите в Настройках → CapeBook." }
         return nil
@@ -123,7 +129,8 @@ final class VoiceRecorder: ObservableObject {
     func start() async {
         guard !isRecording else { return }
         error = nil
-        if let e = await Self.requestPermissions() { error = e; return }
+        var useGiga = GigaAMStore.shared.active
+        if let e = await Self.requestPermissions(speech: !useGiga) { error = e; return }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
@@ -134,24 +141,52 @@ final class VoiceRecorder: ObservableObject {
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        // сначала — новый движок iOS 26, если в нём есть русский; иначе прежнее распознавание
+        // скачанная GigaAM — в первую очередь; не загрузилась — стандартные средства iOS
+        if useGiga {
+            preparing = "Загружаю GigaAM…"
+            let eng = await Task.detached(priority: .userInitiated) { GigaAMEngine.load() }.value
+            preparing = nil
+            if let eng {
+                giga = eng
+                gigaText = ""; gigaSpeaking = false
+                eng.begin(inputFormat: format, onText: { [weak self] t in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.gigaText = t
+                        self.text = t + (self.gigaSpeaking ? " …" : "")
+                    }
+                }, onSpeaking: { [weak self] on in
+                    Task { @MainActor in
+                        guard let self, self.isRecording else { return }
+                        self.gigaSpeaking = on
+                        self.text = on ? Self.join(self.gigaText, "…") : self.gigaText
+                    }
+                })
+            } else {
+                Diagnostics.log("заметка: GigaAM не загрузилась, пишем средствами iOS")
+                useGiga = false
+                if let e = await Self.requestPermissions() { error = e; cleanup(); return }
+            }
+        }
+        // затем — новый движок iOS 26, если в нём есть русский; иначе прежнее распознавание
         var modern = false
-        if let loc = await Self.modernLocale() { modern = await startModern(loc, inputFormat: format) }
-        if !modern {
+        if !useGiga, let loc = await Self.modernLocale() { modern = await startModern(loc, inputFormat: format) }
+        if !useGiga && !modern {
             guard let recognizer, recognizer.isAvailable else { error = "Распознавание русской речи сейчас недоступно."; cleanup(); return }
         }
-        engineName = modern ? "новая модель iOS 26" : "прежняя модель iOS"
+        engineName = useGiga ? "GigaAM" : modern ? "новая модель iOS 26" : "прежняя модель iOS"
         input.removeTap(onBus: 0)
         let box = self.box
         let feeder = self.feeder
+        let giga = self.giga
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            if let feeder { feeder.feed(buffer) } else { box.append(buffer) }
+            if let giga { giga.feed(buffer) } else if let feeder { feeder.feed(buffer) } else { box.append(buffer) }
             let lvl = Self.rms(buffer)
             Task { @MainActor in self?.level = lvl }
         }
         engine.prepare()
         do { try engine.start() } catch { self.error = "Микрофон не запустился."; cleanup(); return }
-        if !modern { startRecognition() }
+        if !modern && !useGiga { startRecognition() }
         startedAt = Date()
         isRecording = true
         tick = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
@@ -227,7 +262,12 @@ final class VoiceRecorder: ObservableObject {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         var result: String
-        if let an = analyzer {
+        if let g = giga {
+            preparing = "Дораспознаю последнюю фразу…"
+            result = await withCheckedContinuation { c in g.finish { c.resume(returning: $0) } }
+            preparing = nil
+            text = result
+        } else if let an = analyzer {
             feeder?.finish()
             try? await an.finalizeAndFinishThroughEndOfInput()      // дописать последние слова
             let rt = resultsTask
@@ -249,6 +289,7 @@ final class VoiceRecorder: ObservableObject {
     }
 
     func cancel() {
+        giga?.cancel()
         isRecording = false
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
@@ -263,6 +304,7 @@ final class VoiceRecorder: ObservableObject {
         resultsTask?.cancel(); resultsTask = nil
         if let an = analyzer { Task { await an.cancelAndFinishNow() } }
         analyzer = nil
+        giga = nil
         preparing = nil
         tick?.invalidate(); tick = nil
         level = 0
@@ -286,6 +328,7 @@ final class VoiceRecorder: ObservableObject {
 struct VoiceRecorderPanel: View {
     @ObservedObject var recorder: VoiceRecorder
     var hint: String = "Нажмите и говорите. Нажмите ещё раз — заметка сохранится."
+    var showOffer: Bool = true              // предложить скачать GigaAM (в настройках есть свой раздел)
     let onFinish: (String, Int) -> Void
 
     @State private var blink = false
@@ -340,6 +383,9 @@ struct VoiceRecorderPanel: View {
                     .font(.footnote)
                     .foregroundStyle(recorder.error == nil ? Color.secondary : Color.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if showOffer && !recorder.isRecording {
+                GigaAMOffer()
             }
         }
         .onChange(of: recorder.isRecording) { _, on in blink = on }
@@ -522,7 +568,9 @@ struct VoiceNotesSettingsView: View {
     @State private var downloading = false
     @State private var modernStatusError: String?
     @State private var server = VoiceRecorder.useServer
+    @ObservedObject private var giga = GigaAMStore.shared
     private var modernStatus: String {
+        if giga.active { return "GigaAM (Сбер), на телефоне" }
         if !checked { return "проверяю…" }
         if modernLocale == nil { return server || !VoiceRecorder.onDevice ? "iOS, сервер Apple" : "iOS, на телефоне" }
         return modernReady ? "новая iOS 26 — загружена" : "новая iOS 26 — не загружена"
@@ -536,8 +584,9 @@ struct VoiceNotesSettingsView: View {
                 Text("Если выключить, язычок записи в книге и раздел заметок пропадут. Сохранённые заметки останутся.")
             }
             .listRowBackground(GlassRow.color)
+            GigaAMSection()
             Section("Проверка записи") {
-                VoiceRecorderPanel(recorder: recorder, hint: "Нажмите REC и скажите пару фраз — проверим микрофон и распознавание.") { text, _ in
+                VoiceRecorderPanel(recorder: recorder, hint: "Нажмите REC и скажите пару фраз — проверим микрофон и распознавание.", showOffer: false) { text, _ in
                     lastTest = text.isEmpty ? "Ничего не распознано — попробуйте говорить чуть громче." : text
                 }
                 .padding(.vertical, 6)
