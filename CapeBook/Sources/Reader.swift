@@ -666,6 +666,15 @@ final class ReaderViewController: UIViewController, UIPageViewControllerDataSour
         current = (vc.chapter, vc.page)
         pageChanged()
     }
+    /// Все окна поверх книги (меню, заметки, настройки, итоги) — в светлом оформлении:
+    /// тёмные надписи на светлом фоне читаются, а не теряются на просвечивающей странице
+    override func present(_ vc: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
+        if !(vc is ImageViewerController) && !(vc is SelectionViewController) {
+            vc.overrideUserInterfaceStyle = .light
+        }
+        super.present(vc, animated: animated, completion: completion)
+    }
+
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
         applyVolumeKeys()                               // окно заметок закрыли — кнопки громкости снова листают
     }

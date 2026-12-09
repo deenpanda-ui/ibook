@@ -105,6 +105,10 @@ final class VoiceRecorder: ObservableObject {
         return true
     }
 
+    static var useServer: Bool {
+        get { UserDefaults.standard.bool(forKey: "vn.server") }
+        set { UserDefaults.standard.set(newValue, forKey: "vn.server") }
+    }
     static var onDevice: Bool { SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))?.supportsOnDeviceRecognition ?? false }
 
     /// Спросить доступ к микрофону и распознаванию речи
@@ -169,7 +173,8 @@ final class VoiceRecorder: ObservableObject {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        // «точнее через сервер Apple» — русский там распознаётся заметно лучше, чем на телефоне
+        if recognizer.supportsOnDeviceRecognition && !Self.useServer { req.requiresOnDeviceRecognition = true }
         request = req
         box.set(req)
         lastPartial = ""
@@ -197,8 +202,14 @@ final class VoiceRecorder: ObservableObject {
         }
     }
     private func commit(_ t: String) {
-        let s = t.trimmingCharacters(in: .whitespaces)
+        var s = t.trimmingCharacters(in: .whitespaces)
         guard !s.isEmpty else { return }
+        // пауза в речи = конец предложения: точка в конце прошлой фразы и заглавная буква у новой
+        if !committed.isEmpty {
+            if let last = committed.last, !".!?…:;".contains(last) { committed += "." }
+            s = s.prefix(1).uppercased() + s.dropFirst()
+        }
+        if let last = s.last, !".!?…:;,".contains(last), !isRecording { s += "." }
         committed = Self.join(committed, s)
         lastPartial = ""
         text = committed
@@ -507,9 +518,10 @@ struct VoiceNotesSettingsView: View {
     @State private var checked = false
     @State private var downloading = false
     @State private var modernStatusError: String?
+    @State private var server = VoiceRecorder.useServer
     private var modernStatus: String {
         if !checked { return "проверяю…" }
-        if modernLocale == nil { return VoiceRecorder.onDevice ? "прежняя iOS, на телефоне" : "прежняя iOS, через интернет" }
+        if modernLocale == nil { return server || !VoiceRecorder.onDevice ? "iOS, сервер Apple" : "iOS, на телефоне" }
         return modernReady ? "новая iOS 26 — загружена" : "новая iOS 26 — не загружена"
     }
 
@@ -534,6 +546,8 @@ struct VoiceNotesSettingsView: View {
             }
             Section {
                 LabeledContent("Модель", value: modernStatus)
+                Toggle("Точнее — через сервер Apple", isOn: $server)
+                    .onChange(of: server) { _, v in VoiceRecorder.useServer = v }
                 if modernLocale != nil && !modernReady {
                     Button(downloading ? "Загружаю…" : "Загрузить модель речи") {
                         guard let l = modernLocale else { return }
@@ -551,7 +565,7 @@ struct VoiceNotesSettingsView: View {
             } header: {
                 Text("Распознавание речи")
             } footer: {
-                Text("Новая модель iOS 26 лучше делит речь на предложения и ставит знаки. Её загружает и хранит сама iOS — к размеру CapeBook она не добавляется. Если русского в ней нет, работает прежнее распознавание iOS.")
+                Text("«Через сервер Apple»: запись отправляется на распознавание в Apple — русский текст получается заметно точнее, с нормальными знаками препинания. Нужен интернет. Если выключено — распознавание прямо на телефоне, без интернета, но хуже.\n\nЕсли в новой модели iOS 26 появится русский, приложение переключится на неё само.")
             }
         }
         .navigationTitle("Голосовые заметки")
