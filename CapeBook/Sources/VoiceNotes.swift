@@ -35,6 +35,75 @@ final class VoiceRecorder: ObservableObject {
     private var committed = ""                 // текст прошлых отрезков (распознавание иногда начинает заново)
     private var lastPartial = ""               // последний промежуточный текст текущего отрезка
     private let box = RequestBox()             // куда микрофон отдаёт звук (меняется при перезапуске распознавания)
+    @Published var engineName = ""             // какой движок сейчас пишет
+    @Published var preparing: String?          // «Загружаю модель речи…»
+    // новый движок iOS 26 (SpeechAnalyzer): лучше делит речь на предложения и ставит знаки
+    private var analyzer: SpeechAnalyzer?
+    private var feeder: AnalyzerFeeder?
+    private var resultsTask: Task<Void, Never>?
+    private var finalized = ""
+    private var volatile = ""
+
+    /// Русский в новом движке iOS 26 (nil — языка нет, работает прежнее распознавание)
+    static func modernLocale() async -> Locale? {
+        await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "ru-RU"))
+    }
+    static func modernInstalled(_ l: Locale) async -> Bool {
+        let installed = await SpeechTranscriber.installedLocales
+        return installed.contains { $0.identifier(.bcp47) == l.identifier(.bcp47) }
+    }
+    /// Скачать модель речи (её хранит сама iOS, к размеру приложения она не добавляется)
+    static func downloadModern(_ l: Locale) async throws {
+        let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        if let req = try await AssetInventory.assetInstallationRequest(supporting: [t]) {
+            try await req.downloadAndInstall()
+        }
+    }
+
+    /// Запустить новый движок; false — не получилось, тогда пишем прежним
+    private func startModern(_ loc: Locale, inputFormat: AVAudioFormat) async -> Bool {
+        let t = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        do {
+            if !(await Self.modernInstalled(loc)) {
+                preparing = "Загружаю модель речи iOS… (один раз)"
+                try await Self.downloadModern(loc)
+                preparing = nil
+            }
+        } catch {
+            preparing = nil
+            Diagnostics.log("заметка: модель iOS 26 не загрузилась: \(error.localizedDescription)")
+            return false
+        }
+        guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]),
+              let conv = AVAudioConverter(from: inputFormat, to: fmt) else { return false }
+        let an = SpeechAnalyzer(modules: [t])
+        let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
+        do { try await an.start(inputSequence: stream) } catch {
+            Diagnostics.log("заметка: новый движок не запустился: \(error.localizedDescription)")
+            return false
+        }
+        analyzer = an
+        feeder = AnalyzerFeeder(converter: conv, format: fmt, continuation: cont)
+        finalized = ""; volatile = ""
+        resultsTask = Task { [weak self] in
+            do {
+                for try await r in t.results {
+                    guard let self else { return }
+                    let piece = String(r.text.characters)
+                    if r.isFinal {
+                        self.finalized = Self.join(self.finalized, piece.trimmingCharacters(in: .whitespaces))
+                        self.volatile = ""
+                    } else {
+                        self.volatile = piece.trimmingCharacters(in: .whitespaces)
+                    }
+                    self.text = Self.join(self.finalized, self.volatile)
+                }
+            } catch {
+                Diagnostics.log("заметка: ошибка распознавания: \(error.localizedDescription)")
+            }
+        }
+        return true
+    }
 
     static var onDevice: Bool { SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))?.supportsOnDeviceRecognition ?? false }
 
@@ -51,7 +120,6 @@ final class VoiceRecorder: ObservableObject {
         guard !isRecording else { return }
         error = nil
         if let e = await Self.requestPermissions() { error = e; return }
-        guard let recognizer, recognizer.isAvailable else { error = "Распознавание русской речи сейчас недоступно."; return }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
@@ -62,16 +130,24 @@ final class VoiceRecorder: ObservableObject {
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
+        // сначала — новый движок iOS 26, если в нём есть русский; иначе прежнее распознавание
+        var modern = false
+        if let loc = await Self.modernLocale() { modern = await startModern(loc, inputFormat: format) }
+        if !modern {
+            guard let recognizer, recognizer.isAvailable else { error = "Распознавание русской речи сейчас недоступно."; cleanup(); return }
+        }
+        engineName = modern ? "новая модель iOS 26" : "прежняя модель iOS"
         input.removeTap(onBus: 0)
         let box = self.box
+        let feeder = self.feeder
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            box.append(buffer)
+            if let feeder { feeder.feed(buffer) } else { box.append(buffer) }
             let lvl = Self.rms(buffer)
             Task { @MainActor in self?.level = lvl }
         }
         engine.prepare()
         do { try engine.start() } catch { self.error = "Микрофон не запустился."; cleanup(); return }
-        startRecognition()
+        if !modern { startRecognition() }
         startedAt = Date()
         isRecording = true
         tick = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
@@ -82,7 +158,7 @@ final class VoiceRecorder: ObservableObject {
             }
         }
         UIApplication.shared.isIdleTimerDisabled = true
-        Diagnostics.log("заметка: запись началась (на устройстве: \(recognizer.supportsOnDeviceRecognition))")
+        Diagnostics.log("заметка: запись началась (\(engineName))")
     }
 
     /// Новый отрезок распознавания. iOS заканчивает распознавание после паузы в речи —
@@ -139,9 +215,23 @@ final class VoiceRecorder: ObservableObject {
         isRecording = false
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
-        request?.endAudio()
-        try? await Task.sleep(for: .milliseconds(900))        // распознаватель дописывает хвост
-        let result = Self.join(committed, lastPartial).trimmingCharacters(in: .whitespacesAndNewlines)
+        var result: String
+        if let an = analyzer {
+            feeder?.finish()
+            try? await an.finalizeAndFinishThroughEndOfInput()      // дописать последние слова
+            let rt = resultsTask
+            _ = await withTaskGroup(of: Void.self) { g in             // ждём результаты, но не дольше 2 с
+                g.addTask { await rt?.value }
+                g.addTask { try? await Task.sleep(for: .seconds(2)) }
+                await g.next(); g.cancelAll()
+            }
+            result = Self.join(finalized, volatile)
+        } else {
+            request?.endAudio()
+            try? await Task.sleep(for: .milliseconds(900))        // распознаватель дописывает хвост
+            result = Self.join(committed, lastPartial)
+        }
+        result = result.trimmingCharacters(in: .whitespacesAndNewlines)
         cleanup()
         Diagnostics.log("заметка: запись остановлена, \(result.count) зн.")
         return result
@@ -158,6 +248,11 @@ final class VoiceRecorder: ObservableObject {
         task?.cancel(); task = nil
         request = nil
         box.set(nil)
+        feeder?.finish(); feeder = nil
+        resultsTask?.cancel(); resultsTask = nil
+        if let an = analyzer { Task { await an.cancelAndFinishNow() } }
+        analyzer = nil
+        preparing = nil
         tick?.invalidate(); tick = nil
         level = 0
         UIApplication.shared.isIdleTimerDisabled = false
@@ -230,7 +325,7 @@ struct VoiceRecorderPanel: View {
                 }
                 .frame(maxHeight: 120)
             } else {
-                Text(recorder.error ?? hint)
+                Text(recorder.error ?? recorder.preparing ?? hint)
                     .font(.footnote)
                     .foregroundStyle(recorder.error == nil ? Color.secondary : Color.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -407,6 +502,16 @@ struct VoiceNotesSettingsView: View {
     @Binding var enabled: Bool
     @StateObject private var recorder = VoiceRecorder()
     @State private var lastTest = ""
+    @State private var modernLocale: Locale?
+    @State private var modernReady = false
+    @State private var checked = false
+    @State private var downloading = false
+    @State private var modernStatusError: String?
+    private var modernStatus: String {
+        if !checked { return "проверяю…" }
+        if modernLocale == nil { return VoiceRecorder.onDevice ? "прежняя iOS, на телефоне" : "прежняя iOS, через интернет" }
+        return modernReady ? "новая iOS 26 — загружена" : "новая iOS 26 — не загружена"
+    }
 
     var body: some View {
         Form {
@@ -428,16 +533,34 @@ struct VoiceNotesSettingsView: View {
                 }
             }
             Section {
-                LabeledContent("Модель", value: "Встроенная в iOS, русский")
-                LabeledContent("Работает", value: VoiceRecorder.onDevice ? "на телефоне, без интернета" : "через интернет (Apple)")
+                LabeledContent("Модель", value: modernStatus)
+                if modernLocale != nil && !modernReady {
+                    Button(downloading ? "Загружаю…" : "Загрузить модель речи") {
+                        guard let l = modernLocale else { return }
+                        downloading = true
+                        Task {
+                            do { try await VoiceRecorder.downloadModern(l); modernReady = true }
+                            catch { modernStatusError = error.localizedDescription }
+                            downloading = false
+                        }
+                    }
+                    .disabled(downloading)
+                    .tint(.green)
+                }
+                if let e = modernStatusError { Text(e).font(.footnote).foregroundStyle(.red) }
             } header: {
                 Text("Распознавание речи")
             } footer: {
-                Text("Модель GigaAM можно будет подключить отдельно — для неё нужна загрузка около 200–300 МБ.")
+                Text("Новая модель iOS 26 лучше делит речь на предложения и ставит знаки. Её загружает и хранит сама iOS — к размеру CapeBook она не добавляется. Если русского в ней нет, работает прежнее распознавание iOS.")
             }
         }
         .navigationTitle("Голосовые заметки")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            modernLocale = await VoiceRecorder.modernLocale()
+            if let l = modernLocale { modernReady = await VoiceRecorder.modernInstalled(l) }
+            checked = true
+        }
         .onDisappear { if recorder.isRecording { recorder.cancel() } }
     }
 }
@@ -639,6 +762,32 @@ final class ConfettiView: UIView {
     }
 }
 
+
+/// Звук с микрофона → формат, который ждёт новый движок, → в его поток
+final class AnalyzerFeeder: @unchecked Sendable {
+    private let converter: AVAudioConverter
+    private let format: AVAudioFormat
+    private let continuation: AsyncStream<AnalyzerInput>.Continuation
+    init(converter: AVAudioConverter, format: AVAudioFormat, continuation: AsyncStream<AnalyzerInput>.Continuation) {
+        self.converter = converter; self.format = format; self.continuation = continuation
+    }
+    private final class Once: @unchecked Sendable { var given = false }
+    func feed(_ buffer: AVAudioPCMBuffer) {
+        let ratio = format.sampleRate / buffer.format.sampleRate
+        let cap = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 32)
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: cap) else { return }
+        let once = Once()
+        var err: NSError?
+        converter.convert(to: out, error: &err) { _, status in
+            if once.given { status.pointee = .noDataNow; return nil }
+            once.given = true
+            status.pointee = .haveData
+            return buffer
+        }
+        if err == nil, out.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: out)) }
+    }
+    func finish() { continuation.finish() }
+}
 
 /// Звук с микрофона приходит в своём потоке — передаём его текущему запросу распознавания под замком
 final class RequestBox: @unchecked Sendable {
