@@ -1,0 +1,3 @@
+/Users/runner/work/ibook/ibook/CapeBook/Sources/Reader.swift:854:55: warning: 'main' was deprecated in iOS 26.0: Use a UIScreen instance found through context instead (i.e, view.window.windowScene.screen), or for properties like UIScreen.scale with trait equivalents, use a traitCollection found through context.
+/Users/runner/work/ibook/ibook/CapeBook/Sources/Reader.swift:860:87: warning: 'main' was deprecated in iOS 26.0: Use a UIScreen instance found through context instead (i.e, view.window.windowScene.screen), or for properties like UIScreen.scale with trait equivalents, use a traitCollection found through context.
+** BUILD SUCCEEDED **
